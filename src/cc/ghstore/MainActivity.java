@@ -51,7 +51,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * GitHub 商店主页：推荐 / 星榜 / 搜索 / 收藏，20 条一页，滑到底自动加载。
+ * 代码货架主页：推荐 / 星榜 / 搜索 / 收藏，20 条一页，滑到底自动加载。
  * 搜索按项目名称关联度排序；下拉刷新。
  */
 public class MainActivity extends Activity implements Dock.Host {
@@ -259,7 +259,7 @@ public class MainActivity extends Activity implements Dock.Host {
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setPadding(dp(16), dp(14), dp(16), dp(2));
-        TextView title = tv("GitHub 商店", 19, TXT, true);
+        TextView title = tv("代码货架", 19, TXT, true);
         top.addView(title);
         navWrap.addView(top, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));

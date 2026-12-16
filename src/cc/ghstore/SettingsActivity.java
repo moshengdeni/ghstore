@@ -503,6 +503,7 @@ public class SettingsActivity extends Activity implements Dock.Host {
         aboutCard.addView(row("开发者", "jjm"));
         aboutCard.addView(row("数据来源", "GitHub REST API"));
         aboutCard.addView(row("翻译", "Google / MyMemory / GitHub Models"));
+        aboutCard.addView(note("本应用为非官方客户端，与 GitHub 无关；项目信息与文件来自 GitHub 公开接口。AI 翻译内容由第三方模型生成，使用前需自备 Token 或 API Key，并按服务商规则计费。"));
 
         loginShown = Prefs.ghUser(this);
     }
