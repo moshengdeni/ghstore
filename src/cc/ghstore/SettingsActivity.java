@@ -500,6 +500,14 @@ public class SettingsActivity extends Activity implements Dock.Host {
         } catch (Exception ignore) {
         }
         aboutCard.addView(row("版本", verName));
+        LinearLayout upRow = row("检查更新", "当前 " + verName + "  ›");
+        upRow.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                UpdateChecker.checkManual(SettingsActivity.this);
+            }
+        });
+        PressFx.attach(upRow);
+        aboutCard.addView(upRow);
         aboutCard.addView(row("开发者", "jjm"));
         aboutCard.addView(row("数据来源", "GitHub REST API"));
         aboutCard.addView(row("翻译", "Google / MyMemory / GitHub Models"));

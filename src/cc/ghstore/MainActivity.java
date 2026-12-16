@@ -131,6 +131,7 @@ public class MainActivity extends Activity implements Dock.Host {
         applyPalette();
         buildUi();
         showTab(TAB_REC);
+        UpdateChecker.checkOnLaunch(this);
     }
 
     @Override
