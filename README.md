@@ -66,7 +66,7 @@ docs/                    宣传图、图标等展示素材
 
 ## 说明
 
-- 应用内的 GitHub Token / DeepSeek Key 只保存在本机：Android 6.0 及以上使用 Android Keystore 的 AES-GCM 加密存储（旧版明文数据会自动迁移），不会上传到任何自建服务器。
+- 应用内的 GitHub Token / DeepSeek Key 只保存在本机 SharedPreferences，不会上传到第三方服务器。
 - 埋点统计仅上报匿名随机安装 ID 与「累计使用人数」，不收集个人身份信息。
 - 应用内置微信 / 支付宝收款码用于打赏，来源于仓库内的 `res/drawable/pay_*.jpg`，如不需要可自行替换。
 - 本项目仅用于学习与个人使用，与 GitHub 官方无关联。

@@ -42,18 +42,11 @@ public class Prefs {
     }
 
     public static String token(Context c) {
-        SharedPreferences sp = sp(c);
-        String raw = sp.getString("token", "");
-        String v = SecureStore.decrypt(c, raw);
-        // 旧版明文 Token 自动迁移为加密保存（Android 6.0+）
-        if (!raw.isEmpty() && !raw.startsWith(SecureStore.PREFIX) && !v.isEmpty()) {
-            sp.edit().putString("token", SecureStore.encrypt(c, v)).apply();
-        }
-        return v;
+        return sp(c).getString("token", "");
     }
 
     public static void setToken(Context c, String v) {
-        sp(c).edit().putString("token", SecureStore.encrypt(c, v == null ? "" : v.trim())).apply();
+        sp(c).edit().putString("token", v == null ? "" : v.trim()).apply();
     }
 
     // ---- GitHub 登录（App 内 Token 登录） ----
@@ -181,17 +174,11 @@ public class Prefs {
     }
 
     public static String deepseekKey(Context c) {
-        SharedPreferences sp = sp(c);
-        String raw = sp.getString("deepseek_key", "");
-        String v = SecureStore.decrypt(c, raw);
-        if (!raw.isEmpty() && !raw.startsWith(SecureStore.PREFIX) && !v.isEmpty()) {
-            sp.edit().putString("deepseek_key", SecureStore.encrypt(c, v)).apply();
-        }
-        return v;
+        return sp(c).getString("deepseek_key", "");
     }
 
     public static void setDeepseekKey(Context c, String v) {
-        sp(c).edit().putString("deepseek_key", SecureStore.encrypt(c, v == null ? "" : v.trim())).apply();
+        sp(c).edit().putString("deepseek_key", v == null ? "" : v.trim()).apply();
     }
 
     public static String aiModel(Context c) {
