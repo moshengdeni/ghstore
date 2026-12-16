@@ -1,0 +1,899 @@
+package cc.ghstore;
+
+import android.content.Context;
+import android.util.Base64;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.net.URLEncoder;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
+
+/** GitHub 仓库 / Release / 详情解析。 */
+public class Gh {
+
+    public static class Asset {
+        public String name;
+        public long size;
+        public String url;
+        public long downloads;
+        /** 1 = APK，2 = ZIP，3 = 其它格式 */
+        public int kind = 3;
+
+        public boolean isApk() {
+            return kind == 1;
+        }
+
+        public boolean isZip() {
+            return kind == 2;
+        }
+
+        public String ext() {
+            int d = name == null ? -1 : name.lastIndexOf('.');
+            String e = d > 0 ? name.substring(d + 1).toLowerCase() : "";
+            if (e.length() > 4) e = e.substring(0, 4);
+            return e;
+        }
+
+        public String badge() {
+            if (isApk()) return "APK";
+            String e = ext();
+            return e.isEmpty() ? "BIN" : e.toUpperCase();
+        }
+
+        public String sizeText() {
+            if (size <= 0) return "大小未知";
+            double kb = size / 1024.0;
+            if (kb < 1024) return String.format("%.0f KB", kb);
+            return String.format("%.1f MB", kb / 1024.0);
+        }
+    }
+
+    public static class Release {
+        public String tag;
+        public String date;
+        public List<Asset> apks = new ArrayList<Asset>();
+    }
+
+    public static class Repo {
+        public String full;
+        public String desc = "";
+        public long stars = -1;
+        public String language = "";
+        public String pushedAt = "";
+        public String topics = "";
+        public String version;
+        public String raw;
+        public List<Asset> apks = new ArrayList<Asset>();
+        public String error;
+    }
+
+    public static class Comment {
+        public int number;
+        public String user = "";
+        public String title = "";
+        public String body = "";
+        public String date = "";
+        public int replies;
+    }
+
+    public static class Reply {
+        public long id = 0;
+        public String user = "";
+        public String body = "";
+        public String date = "";
+    }
+
+    public static class Detail {
+        public String full;
+        public String author = "";
+        public String desc = "";
+        public String homepage = "";
+        public String language = "";
+        public String license = "";
+        public String updated = "";
+        public long stars, forks, issues;
+        public List<String> topics = new ArrayList<String>();
+        public List<Comment> comments = new ArrayList<Comment>();
+        public String readme = "";
+        public String error;
+    }
+
+    // ------------------------------------------------------------ release
+
+    public static Repo latest(String full) {
+        String body;
+        try {
+            body = Net.api("/repos/" + full + "/releases/latest");
+        } catch (Exception e) {
+            try {
+                String arr = Net.api("/repos/" + full + "/releases?per_page=1");
+                JSONArray a = new JSONArray(arr);
+                if (a.length() == 0) return err(full, "没有 Release");
+                body = a.getJSONObject(0).toString();
+            } catch (Exception e2) {
+                return err(full, netMsg(e2));
+            }
+        }
+        return parse(full, body);
+    }
+
+    static Repo err(String full, String msg) {
+        Repo r = new Repo();
+        r.full = full;
+        r.error = msg;
+        return r;
+    }
+
+    static String netMsg(Exception e) {
+        String m = e.getMessage();
+        return (m == null || m.isEmpty()) ? "网络错误" : m;
+    }
+
+    public static Repo parse(String full, String body) {
+        Repo repo = new Repo();
+        repo.full = full;
+        repo.raw = body;
+        try {
+            JSONObject o = new JSONObject(body);
+            repo.version = o.optString("tag_name", o.optString("name", "latest"));
+            repo.apks = parseAssets(o.optJSONArray("assets"));
+            if (repo.apks.isEmpty()) repo.error = "这个版本没有可下载文件";
+        } catch (Exception e) {
+            repo.error = "解析失败";
+        }
+        return repo;
+    }
+
+    static List<Asset> parseAssets(JSONArray assets) throws Exception {
+        List<Asset> out = new ArrayList<Asset>();
+        if (assets == null) return out;
+        for (int i = 0; i < assets.length(); i++) {
+            JSONObject a = assets.getJSONObject(i);
+            String n = a.optString("name", "");
+            String low = n.toLowerCase();
+            if (n.isEmpty()) continue;
+            Asset as = new Asset();
+            as.name = n;
+            as.size = a.optLong("size", 0);
+            as.url = a.optString("browser_download_url", "");
+            as.downloads = a.optLong("download_count", 0);
+            if (low.endsWith(".apk")) {
+                as.kind = 1;
+            } else if (low.endsWith(".zip") || low.endsWith(".xapk") || low.endsWith(".apks")) {
+                as.kind = 2;
+            } else {
+                as.kind = 3;
+            }
+            out.add(as);
+        }
+        Collections.sort(out, new Comparator<Asset>() {
+            public int compare(Asset a, Asset b) {
+                return score(b.name) - score(a.name);
+            }
+        });
+        return out;
+    }
+
+    static int score(String name) {
+        String n = name.toLowerCase();
+        int s = 0;
+        if (n.endsWith(".apk")) s += 100;
+        else if (n.endsWith(".zip") || n.endsWith(".xapk") || n.endsWith(".apks")) s += 80;
+        else if (n.endsWith(".exe") || n.endsWith(".msi") || n.endsWith(".dmg")
+                || n.endsWith(".jar") || n.endsWith(".deb") || n.endsWith(".rpm")
+                || n.endsWith(".ipa") || n.endsWith(".7z") || n.endsWith(".rar")
+                || n.endsWith(".tar.gz") || n.endsWith(".tgz") || n.endsWith(".xz")
+                || n.endsWith(".bin") || n.endsWith(".appimage")) s += 60;
+        if (n.contains("sum") || n.endsWith(".sig") || n.endsWith(".asc") || n.contains("checksum")) s -= 60;
+        if (n.contains("universal")) s += 40;
+        if (n.contains("arm64") || n.contains("aarch64")) s += 30;
+        if (n.contains("v8a") && !n.contains("v7a")) s += 10;
+        if (n.contains("arm")) s += 5;
+        if (n.contains("release")) s += 3;
+        if (n.contains("beta") || n.contains("alpha")) s -= 20;
+        return s;
+    }
+
+    /** 版本列表，带一天缓存；完全没有 release 的仓库给一个源码包，保证一定有下载项。 */
+    public static List<Release> releases(Context c, String full, int n) throws Exception {
+        String body = Prefs.relsGet(c, full);
+        if (body == null) {
+            body = Net.api("/repos/" + full + "/releases?per_page=" + n);
+            Prefs.relsPut(c, full, body);
+        }
+        List<Release> out = parseReleases(body);
+        return ensureDownloadable(out, full);
+    }
+
+    public static List<Release> parseReleases(String body) throws Exception {
+        JSONArray arr = new JSONArray(body);
+        List<Release> out = new ArrayList<Release>();
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.getJSONObject(i);
+            Release r = new Release();
+            r.tag = o.optString("tag_name", o.optString("name", "版本"));
+            String d = o.optString("published_at", "");
+            r.date = d.length() >= 10 ? d.substring(0, 10) : "";
+            r.apks = parseAssets(o.optJSONArray("assets"));
+            out.add(r);
+        }
+        return out;
+    }
+
+    /** 无 release / 无资产时补上源码 ZIP，任何项目都能下到东西。 */
+    public static List<Release> ensureDownloadable(List<Release> rels, String full) {
+        boolean any = false;
+        if (rels != null) {
+            for (Release r : rels) if (!r.apks.isEmpty()) { any = true; break; }
+        }
+        if (any) return rels;
+        List<Release> out = rels == null ? new ArrayList<Release>() : new ArrayList<Release>(rels);
+        Release src = new Release();
+        src.tag = "源码";
+        src.date = "";
+        String name = full.substring(full.indexOf('/') + 1);
+        Asset a = new Asset();
+        a.name = name + "-source.zip";
+        a.size = 0;
+        a.url = "https://github.com/" + full + "/archive/HEAD.zip";
+        a.kind = 2;
+        src.apks.add(a);
+        out.add(0, src);
+        return out;
+    }
+
+    /** 资产下载总数（所有版本所有文件的 download_count 之和）。 */
+    public static long sumDownloads(String releasesJson) {
+        long sum = 0;
+        try {
+            JSONArray arr = new JSONArray(releasesJson);
+            for (int i = 0; i < arr.length(); i++) {
+                JSONArray as = arr.getJSONObject(i).optJSONArray("assets");
+                if (as == null) continue;
+                for (int j = 0; j < as.length(); j++) {
+                    sum += as.getJSONObject(j).optLong("download_count", 0);
+                }
+            }
+        } catch (Exception ignore) {
+        }
+        return sum;
+    }
+
+    public static long downloadsOf(Context c, String full) throws Exception {
+        long cached = Prefs.dcGet(c, full);
+        if (cached >= 0) return cached;
+        String rel = Prefs.relsGet(c, full);
+        if (rel == null) {
+            rel = Net.api("/repos/" + full + "/releases?per_page=20");
+            Prefs.relsPut(c, full, rel);
+        }
+        long sum = sumDownloads(rel);
+        Prefs.dcPut(c, full, sum);
+        return sum;
+    }
+
+    // ------------------------------------------------------------- 详情
+
+    public static Detail detail(String full) {
+        Detail d = new Detail();
+        d.full = full;
+        final String[] repoBody = {null};
+        final String[] readmeBody = {null};
+        final String[] issuesBody = {null};
+        Thread t1 = new Thread(new Runnable() {
+            public void run() {
+                try { repoBody[0] = Net.api("/repos/" + full); } catch (Exception e) { repoBody[0] = null; }
+            }
+        });
+        Thread t2 = new Thread(new Runnable() {
+            public void run() {
+                try { readmeBody[0] = Net.api("/repos/" + full + "/readme"); } catch (Exception e) { readmeBody[0] = null; }
+            }
+        });
+        Thread t3 = new Thread(new Runnable() {
+            public void run() {
+                try {
+                    issuesBody[0] = Net.api("/repos/" + full
+                            + "/issues?state=all&per_page=5&sort=comments");
+                } catch (Exception e) { issuesBody[0] = null; }
+            }
+        });
+        t1.start(); t2.start(); t3.start();
+        try { t1.join(12000); } catch (Exception ignore) {}
+        try { t2.join(12000); } catch (Exception ignore) {}
+        try { t3.join(12000); } catch (Exception ignore) {}
+        if (repoBody[0] == null) {
+            d.error = "网络错误";
+            return d;
+        }
+        try {
+            JSONObject o = new JSONObject(repoBody[0]);
+            d.desc = o.optString("description", "");
+            if ("null".equals(d.desc)) d.desc = "";
+            d.stars = o.optLong("stargazers_count", 0);
+            d.forks = o.optLong("forks_count", 0);
+            d.issues = o.optLong("open_issues_count", 0);
+            d.language = o.optString("language", "");
+            if ("null".equals(d.language)) d.language = "";
+            JSONObject owner = o.optJSONObject("owner");
+            d.author = owner != null ? owner.optString("login", "") : "";
+            if (d.author.isEmpty() && full.contains("/")) {
+                d.author = full.substring(0, full.indexOf('/'));
+            }
+            JSONObject lic = o.optJSONObject("license");
+            if (lic != null) {
+                d.license = lic.optString("spdx_id", lic.optString("name", ""));
+                if ("NOASSERTION".equals(d.license)) d.license = "其它";
+            }
+            d.homepage = o.optString("homepage", "");
+            if ("null".equals(d.homepage)) d.homepage = "";
+            String up = o.optString("pushed_at", "");
+            d.updated = up.length() >= 10 ? up.substring(0, 10) : "";
+            JSONArray tp = o.optJSONArray("topics");
+            if (tp != null) {
+                for (int i = 0; i < tp.length() && i < 6; i++) d.topics.add(tp.optString(i));
+            }
+        } catch (Exception e) {
+            d.error = netMsg(e);
+            return d;
+        }
+        if (readmeBody[0] != null) {
+            try {
+                JSONObject r = new JSONObject(readmeBody[0]);
+                String content = r.optString("content", "");
+                byte[] raw = Base64.decode(content.replace("\n", "").replace("\r", ""), Base64.DEFAULT);
+                d.readme = clean(new String(raw, "UTF-8"), 12000);
+            } catch (Exception ignore) {
+            }
+        }
+        if (issuesBody[0] != null) {
+            try {
+                JSONArray arr = new JSONArray(issuesBody[0]);
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject o = arr.getJSONObject(i);
+                    if (o.has("pull_request")) continue;
+                    Comment cm = new Comment();
+                    cm.number = o.optInt("number", 0);
+                    JSONObject u = o.optJSONObject("user");
+                    cm.user = u != null ? u.optString("login", "") : "";
+                    cm.title = o.optString("title", "");
+                    String body = o.optString("body", "");
+                    cm.body = clean(body == null ? "" : body, 220);
+                    String dt = o.optString("created_at", "");
+                    cm.date = dt.length() >= 10 ? dt.substring(0, 10) : "";
+                    cm.replies = o.optInt("comments", 0);
+                    d.comments.add(cm);
+                }
+            } catch (Exception ignore) {
+            }
+        }
+        return d;
+    }
+
+    /** Issues 评论列表（分页）。 */
+    public static List<Comment> issues(Context c, String full, int page, int perPage) throws Exception {
+        String body = Net.api("/repos/" + full + "/issues?state=all&sort=created&per_page="
+                + perPage + "&page=" + page);
+        DiskCache.put(c, "issues:" + full + ":" + page + ":" + perPage, body);
+        return parseIssues(body);
+    }
+
+    public static List<Comment> cachedIssues(Context c, String full, int page, int perPage) {
+        try {
+            String body = DiskCache.get(c, "issues:" + full + ":" + page + ":" + perPage);
+            return body == null ? null : parseIssues(body);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    static List<Comment> parseIssues(String body) throws Exception {
+        JSONArray arr = new JSONArray(body);
+        List<Comment> out = new ArrayList<Comment>();
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.getJSONObject(i);
+            if (o.has("pull_request")) continue;
+            Comment cm = new Comment();
+            cm.number = o.optInt("number", 0);
+            JSONObject u = o.optJSONObject("user");
+            cm.user = u != null ? u.optString("login", "") : "";
+            cm.title = o.optString("title", "");
+            cm.body = clean(o.optString("body", ""), 300);
+            String dt = o.optString("created_at", "");
+            cm.date = dt.length() >= 10 ? dt.substring(0, 10) : "";
+            cm.replies = o.optInt("comments", 0);
+            out.add(cm);
+        }
+        return out;
+    }
+
+    /** 某个 issue 的回复（GitHub issue comments，分页）。 */
+    public static List<Reply> issueComments(Context c, String full, int number, int page, int perPage) throws Exception {
+        String body = Net.api("/repos/" + full + "/issues/" + number + "/comments?per_page="
+                + perPage + "&page=" + page);
+        DiskCache.put(c, "replies:" + full + ":" + number + ":" + page + ":" + perPage, body);
+        return parseReplies(body);
+    }
+
+    public static List<Reply> cachedReplies(Context c, String full, int number, int page, int perPage) {
+        try {
+            String body = DiskCache.get(c, "replies:" + full + ":" + number + ":" + page + ":" + perPage);
+            return body == null ? null : parseReplies(body);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    static List<Reply> parseReplies(String body) throws Exception {
+        JSONArray arr = new JSONArray(body);
+        List<Reply> out = new ArrayList<Reply>();
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.getJSONObject(i);
+            Reply r = new Reply();
+            r.id = o.optLong("id", 0);
+            JSONObject u = o.optJSONObject("user");
+            r.user = u != null ? u.optString("login", "") : "";
+            r.body = clean(o.optString("body", ""), 4000);
+            String dt = o.optString("created_at", "");
+            r.date = dt.length() >= 10 ? dt.substring(0, 10) : "";
+            out.add(r);
+        }
+        return out;
+    }
+
+
+    // ------------------------------------------------------------- GitHub 登录 / 星标 / 评论
+
+    /** 校验 Token 并返回 {login, name}（直连 api.github.com，不经过镜像）。 */
+    public static String[] whoami(String tok) throws Exception {
+        String body = Net.get("https://api.github.com/user", tok);
+        org.json.JSONObject o = new org.json.JSONObject(body);
+        String login = o.optString("login", "");
+        if (login.isEmpty()) throw new Exception("登录失败：未返回用户信息");
+        return new String[]{login, o.optString("name", "")};
+    }
+
+    /** 拉取登录用户的一页 GitHub Star（官网收藏）。 */
+    public static List<Repo> starred(String tok, int page, int perPage) throws Exception {
+        String body = Net.get("https://api.github.com/user/starred?per_page=" + perPage + "&page=" + page, tok);
+        return parseRepoArray(new JSONArray(body));
+    }
+
+    public static List<String> syncStarred(Context c, String tok) throws Exception {
+        return syncStarred(c, tok, false);
+    }
+
+    /**
+     * 把 GitHub Star 同步成本地收藏列表（最多 1000 个）。
+     * pushLocal=true 时（登录那一刻）把本机原来的收藏也加到 GitHub 星标，实现本地收藏并入官网收藏。
+     */
+    public static List<String> syncStarred(Context c, String tok, boolean pushLocal) throws Exception {
+        List<String> local = pushLocal ? Prefs.favList(c) : new ArrayList<String>();
+        List<String> all = new ArrayList<String>();
+        for (int p = 1; p <= 10; p++) {
+            List<Repo> list = starred(tok, p, 100);
+            for (Repo r : list) {
+                all.add(r.full);
+                if (r.stars >= 0) Prefs.starPut(c, r.full, r.stars);
+                if (r.desc != null && !r.desc.isEmpty()) Prefs.descPut(c, r.full, r.desc);
+            }
+            if (list.size() < 100) break;
+        }
+        if (pushLocal) {
+            for (int i = local.size() - 1; i >= 0; i--) {
+                String f = local.get(i);
+                if (!all.contains(f)) {
+                    try {
+                        setStar(tok, f, true);
+                        all.add(0, f);
+                    } catch (Exception ignore) {
+                    }
+                }
+            }
+        }
+        Prefs.favSetList(c, all);
+        return all;
+    }
+
+    /** 给 GitHub 官网加星 / 取消星标。 */
+    public static void setStar(String tok, String full, boolean star) throws Exception {
+        Net.send("https://api.github.com/user/starred/" + full, star ? "PUT" : "DELETE", null, tok);
+    }
+
+    /** 在某个 Issue 下发表评论，返回新评论。 */
+    public static Reply postIssueComment(String tok, String full, int number, String text) throws Exception {
+        org.json.JSONObject body = new org.json.JSONObject();
+        body.put("body", text);
+        String resp = Net.post("https://api.github.com/repos/" + full + "/issues/" + number + "/comments",
+                body.toString(), tok);
+        org.json.JSONObject o = new org.json.JSONObject(resp);
+        Reply r = new Reply();
+        org.json.JSONObject u = o.optJSONObject("user");
+        r.user = u != null ? u.optString("login", "") : "";
+        r.body = o.optString("body", text);
+        String dt = o.optString("created_at", "");
+        r.date = dt.length() >= 10 ? dt.substring(0, 10) : "";
+        return r;
+    }
+
+    static String clean(String md, int max) {
+        String s = md;
+        s = s.replaceAll("(?s)```.*?```", "\n");
+        s = s.replaceAll("(?s)<!--.*?-->", "");
+        s = s.replaceAll("!\\[[^\\]]*\\]\\([^)]*\\)", "");
+        s = s.replaceAll("\\[([^\\]]*)\\]\\([^)]*\\)", "$1");
+        s = s.replaceAll("<[^>]+>", "");
+        s = s.replaceAll("(?m)^\\s{0,3}#{1,6}\\s*", "");
+        s = s.replaceAll("(?m)^\\s*>\\s?", "");
+        s = s.replaceAll("`([^`]*)`", "$1");
+        s = s.replaceAll("(?m)^\\s*[-*+]\\s+", "  ");
+        s = s.replaceAll("\\|", " ");
+        s = s.replaceAll("[ \\t]+", " ");
+        s = s.replaceAll("\\n{3,}", "\n\n");
+        s = s.trim();
+        if (s.length() > max) s = s.substring(0, max) + " …";
+        return s;
+    }
+
+    // ---- 详情缓存序列化（预加载用） ----
+    public static String detailToJson(Detail d) {
+        try {
+            JSONObject o = new JSONObject();
+            o.put("full", d.full);
+            o.put("author", d.author);
+            o.put("desc", d.desc);
+            o.put("homepage", d.homepage);
+            o.put("language", d.language);
+            o.put("license", d.license);
+            o.put("updated", d.updated);
+            o.put("stars", d.stars);
+            o.put("forks", d.forks);
+            o.put("issues", d.issues);
+            o.put("readme", d.readme);
+            JSONArray t = new JSONArray();
+            for (String s : d.topics) t.put(s);
+            o.put("topics", t);
+            JSONArray cs = new JSONArray();
+            for (Comment c : d.comments) {
+                JSONObject co = new JSONObject();
+                co.put("number", c.number);
+                co.put("user", c.user);
+                co.put("title", c.title);
+                co.put("body", c.body);
+                co.put("date", c.date);
+                co.put("replies", c.replies);
+                cs.put(co);
+            }
+            o.put("comments", cs);
+            o.put("error", d.error == null ? "" : d.error);
+            return o.toString();
+        } catch (Exception e) {
+            return "{}";
+        }
+    }
+
+    public static Detail detailFromJson(String s) {
+        Detail d = new Detail();
+        try {
+            JSONObject o = new JSONObject(s);
+            d.full = o.optString("full", "");
+            d.author = o.optString("author", "");
+            d.desc = o.optString("desc", "");
+            d.homepage = o.optString("homepage", "");
+            d.language = o.optString("language", "");
+            d.license = o.optString("license", "");
+            d.updated = o.optString("updated", "");
+            d.stars = o.optLong("stars", 0);
+            d.forks = o.optLong("forks", 0);
+            d.issues = o.optLong("issues", 0);
+            d.readme = o.optString("readme", "");
+            JSONArray t = o.optJSONArray("topics");
+            if (t != null) for (int i = 0; i < t.length(); i++) d.topics.add(t.optString(i));
+            JSONArray cs = o.optJSONArray("comments");
+            if (cs != null) {
+                for (int i = 0; i < cs.length(); i++) {
+                    JSONObject co = cs.getJSONObject(i);
+                    Comment c = new Comment();
+                    c.number = co.optInt("number", 0);
+                    c.user = co.optString("user", "");
+                    c.title = co.optString("title", "");
+                    c.body = co.optString("body", "");
+                    c.date = co.optString("date", "");
+                    c.replies = co.optInt("replies", 0);
+                    d.comments.add(c);
+                }
+            }
+            String err = o.optString("error", "");
+            d.error = err.isEmpty() ? null : err;
+        } catch (Exception e) {
+            return null;
+        }
+        return d;
+    }
+
+    // ------------------------------------------------------------- 搜索
+
+    public static List<Repo> search(Context c, String kw, int page, int perPage) throws Exception {
+        String k = kw.trim();
+        List<Repo> list = query(c, k, page, perPage, true, false);
+        if (list.isEmpty()) list = query(c, k, page, perPage, false, false);
+        List<Repo> out = related(list, k);
+        sortByNameRelevance(out, k);
+        return out;
+    }
+
+    public static List<Repo> cachedSearch(Context c, String kw, int page, int perPage) {
+        String k = kw.trim();
+        try {
+            List<Repo> list = query(c, k, page, perPage, true, true);
+            if (list.isEmpty()) list = query(c, k, page, perPage, false, true);
+            List<Repo> out = related(list, k);
+            sortByNameRelevance(out, k);
+            return out;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** 按项目名称（仓库名）与关键词的关联度排序，名称完全/前缀/包含优先。 */
+    public static void sortByNameRelevance(List<Repo> list, final String kw) {
+        final String k = kw == null ? "" : kw.toLowerCase(Locale.US).trim();
+        final String[] toks = k.split("[\\s,，。/]+");
+        Collections.sort(list, new Comparator<Repo>() {
+            public int compare(Repo a, Repo b) {
+                return score(b) - score(a);
+            }
+
+            int score(Repo r) {
+                String full = r.full.toLowerCase(Locale.US);
+                String name = full.contains("/") ? full.substring(full.indexOf('/') + 1) : full;
+                String d = r.desc == null ? "" : r.desc.toLowerCase(Locale.US);
+                int s = 0;
+                if (name.equals(k)) s += 100;
+                if (name.startsWith(k)) s += 40;
+                if (name.contains(k)) s += 25;
+                if (full.contains(k)) s += 8;
+                for (String t : toks) {
+                    if (t.length() >= 2) {
+                        if (name.contains(t)) s += 6;
+                        if (d.contains(t)) s += 2;
+                    }
+                }
+                if (r.stars > 0) s += (int) Math.min(4, Math.log10(r.stars));
+                return s;
+            }
+        });
+    }
+
+    static List<Repo> query(Context c, String kw, int page, int perPage, boolean minStars, boolean cacheOnly) throws Exception {
+        String q = kw + " in:name,description fork:false" + (minStars ? " stars:>=20" : "");
+        String path = "/search/repositories?q=" + URLEncoder.encode(q, "UTF-8")
+                + "&sort=stars&order=desc&per_page=" + perPage + "&page=" + page;
+        String key = "search:" + path;
+        String body = DiskCache.get(c, key);
+        if (body == null) {
+            if (cacheOnly) return new ArrayList<Repo>();
+            body = Net.api(path);
+            DiskCache.put(c, key, body);
+        }
+        List<Repo> list = parseItems(body);
+        List<Repo> filtered = filterJunk(list);
+        return filtered.isEmpty() ? related(list, kw) : related(filtered, kw);
+    }
+
+    public static List<Repo> related(List<Repo> in, String kw) {
+        String k = kw.toLowerCase();
+        String[] toks = k.split("[\\s,，。/]+");
+        List<Repo> hit = new ArrayList<Repo>();
+        List<Repo> miss = new ArrayList<Repo>();
+        for (Repo r : in) {
+            String d = (r.desc == null ? "" : r.desc).toLowerCase();
+            String n = r.full.toLowerCase();
+            boolean h = d.contains(k) || n.contains(k);
+            if (!h) {
+                for (String t : toks) {
+                    if (t.length() >= 2 && (d.contains(t) || n.contains(t))) {
+                        h = true;
+                        break;
+                    }
+                }
+            }
+            if (h) hit.add(r);
+            else miss.add(r);
+        }
+        hit.addAll(miss);
+        return hit;
+    }
+
+    /** 过滤乱码 / 灌水 / 无意义项目。 */
+    public static List<Repo> filterJunk(List<Repo> in) {
+        List<Repo> out = new ArrayList<Repo>();
+        for (Repo r : in) if (!isJunk(r)) out.add(r);
+        return out;
+    }
+
+    public static boolean isJunk(Repo r) {
+        if (r == null || r.full == null) return true;
+        String[] parts = r.full.split("/");
+        String name = parts.length > 1 ? parts[1] : r.full;
+        String d = r.desc == null ? "" : r.desc;
+        String low = (name + " " + d).toLowerCase();
+        if (low.matches(".*?(.)\\1{6,}.*")) return true;
+        String[] spam = {"test test test", "hello world", "qwertyuiop", "asdfghjkl",
+                "1234567890", "lorem ipsum", "just a test", "my test repo"};
+        for (String s : spam) if (low.contains(s)) return true;
+        String compact = name.replaceAll("[^A-Za-z]", "");
+        if (compact.length() >= 14) {
+            int vowels = 0;
+            for (char ch : compact.toCharArray()) {
+                if ("aeiouyAEIOUY".indexOf(ch) >= 0) vowels++;
+            }
+            if (vowels * 10 < compact.length()) return true;
+        }
+        String dtrim = d.trim();
+        if (dtrim.length() >= 8) {
+            int meaningful = 0, total = 0;
+            for (int i = 0; i < dtrim.length(); i++) {
+                char ch = dtrim.charAt(i);
+                if (ch < 128) {
+                    if (Character.isLetterOrDigit(ch)) {
+                        meaningful++;
+                        total++;
+                    } else if (ch != ' ' && ch != '\t' && ch != '\n') {
+                        total++;
+                    }
+                } else {
+                    if ((ch >= 0x4E00 && ch <= 0x9FFF) || (ch >= 0x3000 && ch <= 0x30FF)) meaningful++;
+                    total++;
+                }
+            }
+            if (total > 0 && meaningful * 10 < total * 4) return true;
+        }
+        return false;
+    }
+
+    public static List<Repo> rank(Context c, boolean force, int page, int perPage) throws Exception {
+        String key = "rank_p" + page + "_" + perPage;
+        if (!force) {
+            String cached = DiskCache.get(c, "rank:" + page + "_" + perPage);
+            if (cached == null) cached = Prefs.rankPageGet(c, key);
+            if (cached != null) return filterJunk(parseItems(cached));
+        }
+        String q = URLEncoder.encode("topic:android-app stars:>200", "UTF-8");
+        String body = Net.api("/search/repositories?q=" + q
+                + "&sort=stars&order=desc&per_page=" + perPage + "&page=" + page);
+        Prefs.rankPagePut(c, key, body);
+        DiskCache.put(c, "rank:" + page + "_" + perPage, body);
+        return filterJunk(parseItems(body));
+    }
+
+    public static List<Repo> cachedRank(Context c, int page, int perPage) {
+        try {
+            String cached = DiskCache.get(c, "rank:" + page + "_" + perPage);
+            if (cached == null) cached = Prefs.rankPageGet(c, "rank_p" + page + "_" + perPage);
+            if (cached == null) return null;
+            return filterJunk(parseItems(cached));
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    public static void cacheDetail(Context c, Detail d) {
+        if (c == null || d == null || d.error != null || d.full == null) return;
+        DiskCache.put(c, "detail:" + d.full, detailToJson(d));
+    }
+
+    public static Detail cachedDetail(Context c, String full) {
+        if (c == null || full == null) return null;
+        String s = DiskCache.get(c, "detail:" + full);
+        if (s == null) return null;
+        Detail d = detailFromJson(s);
+        return (d != null && d.error == null) ? d : null;
+    }
+
+    public static List<Repo> parseItems(String body) throws Exception {
+        JSONArray items = new JSONObject(body).optJSONArray("items");
+        return parseRepoArray(items);
+    }
+
+    static List<Repo> parseRepoArray(JSONArray items) throws Exception {
+        List<Repo> out = new ArrayList<Repo>();
+        if (items == null) return out;
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject o = items.getJSONObject(i);
+            String full = o.optString("full_name", "");
+            if (full.isEmpty()) continue;
+            Repo r = new Repo();
+            r.full = full;
+            r.desc = o.optString("description", "");
+            if ("null".equals(r.desc)) r.desc = "";
+            r.stars = o.optLong("stargazers_count", -1);
+            r.language = o.optString("language", "");
+            if ("null".equals(r.language)) r.language = "";
+            r.pushedAt = o.optString("pushed_at", "");
+            org.json.JSONArray tps = o.optJSONArray("topics");
+            if (tps != null) {
+                StringBuilder tsb = new StringBuilder();
+                for (int t = 0; t < tps.length(); t++) {
+                    if (tsb.length() > 0) tsb.append(' ');
+                    tsb.append(tps.optString(t, ""));
+                }
+                r.topics = tsb.toString();
+            }
+            out.add(r);
+        }
+        return out;
+    }
+
+    public static java.util.Map<String, Long> starsOf(Context c, List<String> fulls, boolean force)
+            throws Exception {
+        java.util.Map<String, Long> out = new java.util.HashMap<String, Long>();
+        List<String> missing = new ArrayList<String>();
+        for (String f : fulls) {
+            long v = force ? -1 : Prefs.starGet(c, f);
+            if (v >= 0) out.put(f.toLowerCase(), v);
+            else missing.add(f);
+        }
+        if (missing.isEmpty()) return out;
+
+        // 一次搜索批量取（GitHub 搜索支持多个 repo: 限定）
+        StringBuilder q = new StringBuilder();
+        for (String f : missing) {
+            if (q.length() > 0) q.append(' ');
+            q.append("repo:").append(f);
+        }
+        try {
+            String body = Net.api("/search/repositories?q=" + URLEncoder.encode(q.toString(), "UTF-8")
+                    + "&per_page=100");
+            JSONArray items = new JSONObject(body).optJSONArray("items");
+            if (items != null) {
+                for (int i = 0; i < items.length(); i++) {
+                    JSONObject o = items.getJSONObject(i);
+                    String fn = o.optString("full_name", "");
+                    long v = o.optLong("stargazers_count", -1);
+                    if (!fn.isEmpty() && v >= 0) {
+                        out.put(fn.toLowerCase(), v);
+                        Prefs.starPut(c, fn, v);
+                    }
+                }
+            }
+        } catch (Exception ignore) {
+        }
+
+        // 搜索索引里没有的，逐个补（按缓存缺失的来，最多 8 个）
+        int extra = 0;
+        for (String f : missing) {
+            if (out.containsKey(f.toLowerCase())) continue;
+            if (extra++ >= 8) break;
+            try {
+                JSONObject o = new JSONObject(Net.api("/repos/" + f));
+                long v = o.optLong("stargazers_count", -1);
+                if (v >= 0) {
+                    out.put(f.toLowerCase(), v);
+                    Prefs.starPut(c, f, v);
+                }
+            } catch (Exception ignore) {
+            }
+        }
+        return out;
+    }
+
+    public static String starText(long s) {
+        if (s < 0) return "";
+        if (s >= 1000) return String.format("%.1fk", s / 1000.0);
+        return String.valueOf(s);
+    }
+
+    public static String countText(long n) {
+        if (n <= 0) return "0";
+        if (n >= 100000000L) return String.format("%.1f亿", n / 100000000.0);
+        if (n >= 10000) return String.format("%.1f万", n / 10000.0);
+        if (n >= 1000) return String.format("%.1fk", n / 1000.0);
+        return String.valueOf(n);
+    }
+}

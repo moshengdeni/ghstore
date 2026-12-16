@@ -1,0 +1,491 @@
+package cc.ghstore;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.net.Uri;
+
+import java.io.File;
+import java.util.ArrayList;
+import java.util.List;
+
+/** 设置 + 缓存。 */
+public class Prefs {
+
+    private static SharedPreferences sp(Context c) {
+        return c.getSharedPreferences("ghstore", Context.MODE_PRIVATE);
+    }
+
+    // ---- 下载通道（保留，供兜底/兼容） ----
+    public static int channel(Context c) {
+        return sp(c).getInt("channel", 1);
+    }
+
+    public static void setChannel(Context c, int v) {
+        sp(c).edit().putInt("channel", v).apply();
+    }
+
+    /** 下载通道：-1 = 自动选最快；0..4 = 手动指定 */
+    public static int dlChannel(Context c) {
+        return sp(c).getInt("dl_channel_sel", -1);
+    }
+
+    public static void setDlChannel(Context c, int v) {
+        sp(c).edit().putInt("dl_channel_sel", v).apply();
+    }
+
+    public static int apiIdx(Context c) {
+        return sp(c).getInt("api_idx", 0);
+    }
+
+    public static void setApiIdx(Context c, int v) {
+        sp(c).edit().putInt("api_idx", v).apply();
+    }
+
+    public static String token(Context c) {
+        return sp(c).getString("token", "");
+    }
+
+    public static void setToken(Context c, String v) {
+        sp(c).edit().putString("token", v == null ? "" : v.trim()).apply();
+    }
+
+    // ---- GitHub 登录（App 内 Token 登录） ----
+    public static String ghUser(Context c) {
+        return sp(c).getString("gh_user", "");
+    }
+
+    public static void setGhUser(Context c, String v) {
+        sp(c).edit().putString("gh_user", v == null ? "" : v).apply();
+    }
+
+    public static boolean loggedIn(Context c) {
+        return ghUser(c).length() > 0 && token(c).length() > 10;
+    }
+
+    // ---- 主题：0 亮色，1 暗色；毛玻璃为独立开关，叠加在亮/暗之上 ----
+    public static int themeMode(Context c) {
+        int m = sp(c).getInt("theme_mode", -1);
+        if (m == 0 || m == 1) return m;
+        if (m == 2 || m == 3) {
+            // 旧版：2 毛玻璃、3 液态玻璃 → 统一回亮色；液态玻璃效果取消，毛玻璃转成独立开关
+            sp(c).edit().putInt("theme_mode", 0).putBoolean("light", true)
+                    .putBoolean("frosted", m == 2).apply();
+            return 0;
+        }
+        return sp(c).getBoolean("light", false) ? 0 : 1;
+    }
+
+    public static void setThemeMode(Context c, int m) {
+        if (m != 0 && m != 1) m = 1;
+        sp(c).edit().putInt("theme_mode", m).putBoolean("light", m != 1).apply();
+    }
+
+    public static boolean light(Context c) {
+        return themeMode(c) == 0;
+    }
+
+    /** 毛玻璃开关（叠加在亮色或暗色上） */
+    public static boolean frosted(Context c) {
+        return sp(c).getBoolean("frosted", false);
+    }
+
+    public static void setFrosted(Context c, boolean v) {
+        sp(c).edit().putBoolean("frosted", v).apply();
+    }
+
+    public static boolean glass(Context c) {
+        return frosted(c);
+    }
+
+    public static void setLight(Context c, boolean v) {
+        setThemeMode(c, v ? 0 : 1);
+    }
+
+    private static SharedPreferences forOwn(Context c) {
+        return sp(c);
+    }
+
+    public static int accentColor(Context c) {
+        return sp(c).getInt("accent", 0xFF2F81F7);
+    }
+
+    public static void setAccentColor(Context c, int v) {
+        sp(c).edit().putInt("accent", v).apply();
+    }
+
+    /** 0 默认 1 毛玻璃 2 液态玻璃 */
+    public static int glassMode(Context c) {
+        return sp(c).getInt("glass_mode", 0);
+    }
+
+    public static void setGlassMode(Context c, int v) {
+        sp(c).edit().putInt("glass_mode", v).apply();
+    }
+
+    public static int glassAlpha(Context c) {
+        return sp(c).getInt("glass_alpha", 70);
+    }
+
+    public static void setGlassAlpha(Context c, int v) {
+        sp(c).edit().putInt("glass_alpha", v).apply();
+    }
+
+    public static int glassBorder(Context c) {
+        return sp(c).getInt("glass_border", 55);
+    }
+
+    public static void setGlassBorder(Context c, int v) {
+        sp(c).edit().putInt("glass_border", v).apply();
+    }
+
+    public static int liquidSpeed(Context c) {
+        return sp(c).getInt("liquid_speed", 50);
+    }
+
+    public static void setLiquidSpeed(Context c, int v) {
+        sp(c).edit().putInt("liquid_speed", v).apply();
+    }
+
+    public static int liquidStrength(Context c) {
+        return sp(c).getInt("liquid_strength", 60);
+    }
+
+    public static void setLiquidStrength(Context c, int v) {
+        sp(c).edit().putInt("liquid_strength", v).apply();
+    }
+
+    // ---- 排序 ----
+    /** 0 相关度 1 下载量 */
+    public static int sortMode(Context c) {
+        return sp(c).getInt("sort_mode", 0);
+    }
+
+    public static void setSortMode(Context c, int v) {
+        sp(c).edit().putInt("sort_mode", v).apply();
+    }
+
+    // ---- AI 翻译 ----
+    public static boolean aiTranslate(Context c) {
+        return sp(c).getBoolean("ai_translate", false);
+    }
+
+    public static void setAiTranslate(Context c, boolean v) {
+        sp(c).edit().putBoolean("ai_translate", v).apply();
+    }
+
+    public static String deepseekKey(Context c) {
+        return sp(c).getString("deepseek_key", "");
+    }
+
+    public static void setDeepseekKey(Context c, String v) {
+        sp(c).edit().putString("deepseek_key", v == null ? "" : v.trim()).apply();
+    }
+
+    public static String aiModel(Context c) {
+        return sp(c).getString("ai_model", "openai/gpt-4o-mini");
+    }
+
+    public static void setAiModel(Context c, String v) {
+        sp(c).edit().putString("ai_model", v).apply();
+    }
+
+    public static long aiTokens(Context c) {
+        return sp(c).getLong("ai_tokens", 0);
+    }
+
+    public static double aiCost(Context c) {
+        return Float.intBitsToFloat(sp(c).getInt("ai_cost_bits", 0));
+    }
+
+    public static void addAiUsage(Context c, long tokens, double cost) {
+        sp(c).edit()
+                .putLong("ai_tokens", aiTokens(c) + tokens)
+                .putInt("ai_cost_bits", Float.floatToIntBits((float) (aiCost(c) + cost)))
+                .apply();
+    }
+
+    // ---- 下载完成自动安装 ----
+    public static boolean autoInstall(Context c) {
+        return sp(c).getBoolean("auto_install", false);
+    }
+
+    public static void setAutoInstall(Context c, boolean v) {
+        sp(c).edit().putBoolean("auto_install", v).apply();
+    }
+
+    // ---- 本地收藏 ----
+    public static List<String> favList(Context c) {
+        List<String> out = new ArrayList<String>();
+        String s = sp(c).getString("favs", "");
+        if (s.isEmpty()) return out;
+        for (String line : s.split("\n")) {
+            if (!line.trim().isEmpty()) out.add(line.trim());
+        }
+        return out;
+    }
+
+    public static boolean favHas(Context c, String full) {
+        return favList(c).contains(full);
+    }
+
+    public static void favSetList(Context c, List<String> list) {
+        StringBuilder sb = new StringBuilder();
+        for (String f : list) {
+            if (f == null || f.trim().isEmpty()) continue;
+            if (sb.length() > 0) sb.append('\n');
+            sb.append(f.trim());
+        }
+        sp(c).edit().putString("favs", sb.toString()).apply();
+    }
+
+    public static String descGet(Context c, String full) {
+        return sp(c).getString("ds_" + full, "");
+    }
+
+    public static void descPut(Context c, String full, String desc) {
+        if (desc != null && !desc.isEmpty()) {
+            sp(c).edit().putString("ds_" + full, desc).apply();
+        }
+    }
+
+    public static boolean favToggle(Context c, String full) {
+        List<String> list = favList(c);
+        boolean add;
+        if (list.contains(full)) {
+            list.remove(full);
+            add = false;
+        } else {
+            list.add(0, full);
+            add = true;
+        }
+        StringBuilder sb = new StringBuilder();
+        for (String f : list) {
+            if (sb.length() > 0) sb.append('\n');
+            sb.append(f);
+        }
+        sp(c).edit().putString("favs", sb.toString()).apply();
+        return add;
+    }
+
+    // ---- 推荐轮换 ----
+    public static String lastBatch(Context c) {
+        return sp(c).getString("last_batch", "");
+    }
+
+    public static void setLastBatch(Context c, String v) {
+        sp(c).edit().putString("last_batch", v).apply();
+    }
+
+    public static long lastRotate(Context c) {
+        return sp(c).getLong("last_rotate", 0);
+    }
+
+    public static void setLastRotate(Context c, long v) {
+        sp(c).edit().putLong("last_rotate", v).apply();
+    }
+
+    // ---- 下载量缓存（一天） ----
+    public static long dcGet(Context c, String full) {
+        if (!rankToday().equals(sp(c).getString("dcd_" + full, ""))) return -1;
+        return sp(c).getLong("dcv_" + full, -1);
+    }
+
+    public static void dcPut(Context c, String full, long v) {
+        sp(c).edit().putString("dcd_" + full, rankToday()).putLong("dcv_" + full, v).apply();
+    }
+
+    // ---- release 缓存，24 小时 ----
+    public static String cacheGet(Context c, String key) {
+        long t = sp(c).getLong("t:" + key, 0);
+        if (System.currentTimeMillis() - t > 86_400_000L) return null;
+        return sp(c).getString("c:" + key, null);
+    }
+
+    public static void cachePut(Context c, String key, String json) {
+        sp(c).edit().putString("c:" + key, json).putLong("t:" + key, System.currentTimeMillis()).apply();
+    }
+
+    // ---- 联网统计（App 直接上报到免费计数器，默认开启） ----
+    public static boolean statsRepoReported(Context c, String repo) {
+        return sp(c).getString("stats_repos2", "").contains("[" + repo + "]");
+    }
+
+    public static void markStatsRepo(Context c, String repo) {
+        String s = sp(c).getString("stats_repos2", "");
+        if (!s.contains("[" + repo + "]")) {
+            sp(c).edit().putString("stats_repos2", s + "[" + repo + "]").apply();
+        }
+    }
+
+    /** 累计使用人数缓存（打开 App 时后台预取，进统计页秒开）。 */
+    public static long statsUsers(Context c) {
+        return sp(c).getLong("stats_users", -1);
+    }
+
+    public static long statsUsersTs(Context c) {
+        return sp(c).getLong("stats_users_ts", 0);
+    }
+
+    public static void setStatsUsers(Context c, long v) {
+        if (v < 0) return;
+        sp(c).edit().putLong("stats_users", v)
+                .putLong("stats_users_ts", System.currentTimeMillis()).apply();
+    }
+
+    public static boolean statsInstallReported(Context c) {
+        return sp(c).getBoolean("stats_inst3", false);
+    }
+
+    public static void markStatsInstall(Context c) {
+        sp(c).edit().putBoolean("stats_inst3", true).apply();
+    }
+
+    // ---- 搜索记录 ----
+    public static java.util.List<String> searchHistory(Context c) {
+        java.util.List<String> out = new java.util.ArrayList<String>();
+        String s = sp(c).getString("search_hist", "");
+        if (s.isEmpty()) return out;
+        for (String line : s.split("\n")) {
+            if (!line.trim().isEmpty()) out.add(line.trim());
+        }
+        return out;
+    }
+
+    public static void addSearchHistory(Context c, String q) {
+        q = q == null ? "" : q.trim();
+        if (q.isEmpty()) return;
+        java.util.List<String> list = searchHistory(c);
+        list.remove(q);
+        list.add(0, q);
+        while (list.size() > 12) list.remove(list.size() - 1);
+        StringBuilder sb = new StringBuilder();
+        for (String s : list) {
+            if (sb.length() > 0) sb.append('\n');
+            sb.append(s);
+        }
+        sp(c).edit().putString("search_hist", sb.toString()).apply();
+    }
+
+    public static void removeSearchHistory(Context c, String q) {
+        java.util.List<String> list = searchHistory(c);
+        list.remove(q == null ? "" : q.trim());
+        StringBuilder sb = new StringBuilder();
+        for (String s : list) {
+            if (sb.length() > 0) sb.append('\n');
+            sb.append(s);
+        }
+        sp(c).edit().putString("search_hist", sb.toString()).apply();
+    }
+
+    public static void clearSearchHistory(Context c) {
+        sp(c).edit().remove("search_hist").apply();
+    }
+
+    // ---- 星榜：一天一次 ----
+    public static String rankToday() {
+        return new java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US)
+                .format(new java.util.Date());
+    }
+
+    public static String rankGet(Context c) {
+        if (!rankToday().equals(sp(c).getString("rank_date", ""))) return null;
+        return sp(c).getString("rank_json", null);
+    }
+
+    public static void rankPut(Context c, String json) {
+        sp(c).edit().putString("rank_date", rankToday()).putString("rank_json", json).apply();
+    }
+
+    // ---- 翻译缓存 ----
+    public static String trGet(Context c, String k) {
+        return sp(c).getString("tr_" + k, null);
+    }
+
+    public static void trPut(Context c, String k, String v) {
+        sp(c).edit().putString("tr_" + k, v).apply();
+    }
+
+    // ---- releases 列表缓存，24 小时 ----
+    public static String relsGet(Context c, String full) {
+        long t = sp(c).getLong("rt2:" + full, 0);
+        if (System.currentTimeMillis() - t > 86_400_000L) return null;
+        return sp(c).getString("rc2:" + full, null);
+    }
+
+    public static void relsPut(Context c, String full, String json) {
+        sp(c).edit().putString("rc2:" + full, json).putLong("rt2:" + full, System.currentTimeMillis()).apply();
+    }
+
+    // ---- 仓库星数缓存 ----
+    public static long starGet(Context c, String full) {
+        return sp(c).getLong("st_" + full, -1);
+    }
+
+    public static void starPut(Context c, String full, long v) {
+        if (v >= 0) sp(c).edit().putLong("st_" + full, v).apply();
+    }
+
+    // ---- 榜单分页缓存（一天） ----
+    public static String rankPageGet(Context c, String key) {
+        if (!rankToday().equals(sp(c).getString("rd_" + key, ""))) return null;
+        return sp(c).getString("rj_" + key, null);
+    }
+
+    public static void rankPagePut(Context c, String key, String json) {
+        sp(c).edit().putString("rd_" + key, rankToday()).putString("rj_" + key, json).apply();
+    }
+
+    /** 清掉榜单分页缓存，用于下拉刷新时强制重新拉取。 */
+    public static void clearRankCache(Context c) {
+        android.content.SharedPreferences sp = sp(c);
+        android.content.SharedPreferences.Editor ed = sp.edit();
+        for (String k : sp.getAll().keySet()) {
+            if (k.startsWith("rj_") || k.startsWith("rd_")) ed.remove(k);
+        }
+        ed.apply();
+    }
+
+    // ---- 精选仓库星标缓存（一天） ----
+    public static String starsGet(Context c) {
+        if (!rankToday().equals(sp(c).getString("sd", ""))) return null;
+        return sp(c).getString("sj", null);
+    }
+
+    public static void starsPut(Context c, String json) {
+        sp(c).edit().putString("sd", rankToday()).putString("sj", json).apply();
+    }
+
+    // ---- 下载记录: id -> 路径 ----
+    public static void putDownload(Context c, long id, String name, String repo, String path, String version) {
+        sp(c).edit()
+                .putString("d_name_" + id, name)
+                .putString("d_repo_" + id, repo)
+                .putString("d_path_" + id, path)
+                .putString("d_ver_" + id, version)
+                .apply();
+    }
+
+    public static String dlPath(Context c, long id) {
+        return sp(c).getString("d_path_" + id, null);
+    }
+
+    public static String dlRepo(Context c, long id) {
+        return sp(c).getString("d_repo_" + id, null);
+    }
+
+    // ---- 已下载文件：按 资产名 索引 ----
+    public static File apkFile(Context c, String assetName) {
+        File dir = new File(c.getExternalFilesDir(null), "apk");
+        if (!dir.exists()) dir.mkdirs();
+        return new File(dir, safe(assetName));
+    }
+
+    public static String safe(String name) {
+        return name.replaceAll("[^A-Za-z0-9._-]", "_");
+    }
+
+    public static Uri uriFor(Context c, File f) {
+        return new Uri.Builder().scheme("content").authority("cc.ghstore.files")
+                .appendPath(f.getName()).build();
+    }
+}

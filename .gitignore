@@ -1,0 +1,27 @@
+# build outputs
+build/
+app/build/
+.gradle/
+*.apk
+*.aab
+*.class
+
+# local machine config
+local.properties
+.idea/
+*.iml
+.DS_Store
+
+# signing keys & passwords (never commit)
+keystore*.jks
+*.keystore
+.env
+
+# large local design assets
+docs/cjk.ttf
+
+# old prototype scaffold (not used by build.sh)
+app/
+build.gradle
+settings.gradle
+gradle.properties

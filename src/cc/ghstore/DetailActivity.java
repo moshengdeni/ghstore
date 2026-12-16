@@ -1,0 +1,677 @@
+package cc.ghstore;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.util.Locale;
+
+/** 项目详情：作者、简介、统计、README、社区评论、收藏、AI 翻译实时用量。 */
+public class DetailActivity extends Activity {
+
+    Palette p;
+    int BG, CARD, LINE, TXT, SUB, ACC, OK, WARN, ERR, GOLD, DIM, ONACC;
+
+    String repo;
+    String sig;
+    Gh.Detail detail;
+    String zhDesc, zhReadme;
+    boolean showZh = true;
+
+    LinearLayout content;
+    View pageRoot;
+    TextView titleView, descView, readmeTitle, readmeView, stateView, toggleView, favBtn, aiBar, nameView, dlBtn;
+    final android.os.Handler dlUi = new android.os.Handler(android.os.Looper.getMainLooper());
+    boolean dlPolling = false, dlHadActive = false;
+    String zhName;
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        repo = getIntent().getStringExtra("repo");
+        if (repo == null) {
+            finish();
+            return;
+        }
+        p = Palette.of(this);
+        BG = p.bg;
+        CARD = p.card;
+        LINE = p.line;
+        TXT = p.text;
+        SUB = p.sub;
+        ACC = p.accent;
+        OK = p.ok;
+        WARN = p.warn;
+        ERR = p.err;
+        GOLD = p.gold;
+        DIM = p.dim;
+        ONACC = p.onAccent;
+        sig = Palette.sig(this);
+        buildUi();
+        load();
+        enterAnim();
+    }
+
+    void enterAnim() {
+        int d = Nav.pendingEnterDir;
+        if (d == 0) d = 1;
+        else Nav.pendingEnterDir = 0;
+        if (pageRoot == null) return;
+        float w = getResources().getDisplayMetrics().widthPixels;
+        pageRoot.setTranslationX(d * w);
+        pageRoot.animate().translationX(0).setDuration(200).start();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (!sig.equals(Palette.sig(this))) {
+            recreate();
+            return;
+        }
+        startDlPoll();
+    }
+
+    int dp(int v) {
+        return (int) (v * getResources().getDisplayMetrics().density);
+    }
+
+    Drawable round(int fill, int stroke) {
+        return Glass.make(this, fill, stroke, 16, true);
+    }
+
+    Drawable pill(int fill, int stroke) {
+        return Glass.make(this, fill, stroke, 20, false);
+    }
+
+    TextView tv(String s, int sp, int color, boolean bold) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp < 12 ? 12 : sp);
+        t.setTextColor(color);
+        if (bold) t.setTypeface(null, Typeface.BOLD);
+        return t;
+    }
+
+    void buildUi() {
+        LinearLayout root = new LinearLayout(this);
+        pageRoot = root;
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackground(Glass.bg(this));
+        root.setFitsSystemWindows(false);
+
+        FrameLayout top = new FrameLayout(this);
+        top.setBackgroundColor(Glass.navColor(this));
+        top.setPadding(dp(12), dp(14), dp(12), dp(6));
+
+        TextView back = tv("‹ 返回", 14, TXT, false);
+        back.setPadding(dp(4), dp(4), dp(10), dp(4));
+        back.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                finish();
+            }
+        });
+        FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT);
+        blp.gravity = Gravity.START | Gravity.CENTER_VERTICAL;
+        top.addView(back, blp);
+
+        String titleName = repo.contains("/") ? repo.substring(repo.indexOf('/') + 1) : repo;
+        titleView = tv(titleName, 19, TXT, true);
+        titleView.setGravity(Gravity.CENTER);
+        titleView.setSingleLine(true);
+        titleView.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+        FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT);
+        tlp.leftMargin = dp(64);
+        tlp.rightMargin = dp(64);
+        tlp.gravity = Gravity.CENTER;
+        top.addView(titleView, tlp);
+
+        ImageView open = new ImageView(this);
+        open.setImageResource(R.drawable.ic_open_link);
+        open.setColorFilter(ACC);
+        open.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        open.setPadding(dp(10), dp(10), dp(10), dp(10));
+        open.setBackground(Glass.make(this, (ACC & 0x00FFFFFF) | 0x24000000, 0, 13, false));
+        PressFx.attach(open);
+        open.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/" + repo)));
+                } catch (Exception ignore) {
+                }
+            }
+        });
+        FrameLayout.LayoutParams olp = new FrameLayout.LayoutParams(dp(42), dp(42));
+        olp.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
+        top.addView(open, olp);
+        root.addView(top);
+
+        TextView repoSub = tv(repo, 11, DIM, false);
+        repoSub.setGravity(Gravity.CENTER);
+        repoSub.setSingleLine(true);
+        repoSub.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+        repoSub.setPadding(dp(16), 0, dp(16), dp(4));
+        root.addView(repoSub);
+
+        aiBar = tv("", 11, ACC, false);
+        aiBar.setPadding(dp(16), dp(2), dp(16), dp(4));
+        aiBar.setVisibility(View.GONE);
+        root.addView(aiBar);
+
+        ScrollView sv = new ScrollView(this);
+        sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(14), dp(2), dp(14), dp(28));
+        sv.addView(content, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        FrameLayout listWrap = new FrameLayout(this);
+        listWrap.addView(sv, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        final View topFade = new View(this);
+        topFade.setBackground(Glass.topFade(Glass.navColor(this)));
+        topFade.setAlpha(0f);
+        FrameLayout.LayoutParams fadeLp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, dp(28));
+        fadeLp.gravity = Gravity.TOP;
+        listWrap.addView(topFade, fadeLp);
+        if (Build.VERSION.SDK_INT >= 23) {
+            sv.setOnScrollChangeListener(new View.OnScrollChangeListener() {
+                public void onScrollChange(View v, int sx, int sy, int oldx, int oldy) {
+                    topFade.setAlpha(Math.min(1f, sy / (float) dp(24)));
+                }
+            });
+        }
+        root.addView(listWrap, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        FrameLayout shell = new FrameLayout(this);
+        shell.setBackground(Glass.bg(this));
+        shell.addView(root, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        setContentView(shell);
+        Bars.full(this, shell);
+
+        stateView = tv("加载中…", 13, SUB, false);
+        stateView.setPadding(dp(6), dp(20), 0, 0);
+        content.addView(stateView);
+    }
+
+    void card(LinearLayout box) {
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16), dp(12), dp(16), dp(12));
+        box.setBackground(round(CARD, LINE));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(10);
+        content.addView(box, lp);
+    }
+
+    // ------------------------------------------------------------- 加载
+
+    void load() {
+        // 缓存优先：先用磁盘缓存秒开，网络在后台刷新
+        final Gh.Detail cached = Gh.cachedDetail(this, repo);
+        if (cached != null) {
+            detail = cached;
+            buildContent(cached);
+            translateAll();
+        }
+        new Thread(new Runnable() {
+            public void run() {
+                final Gh.Detail d = Gh.detail(repo);
+                if (d.error == null) Gh.cacheDetail(DetailActivity.this, d);
+                runOnUiThread(new Runnable() {
+                    public void run() {
+                        if (d.error != null) {
+                            if (cached == null) {
+                                stateView.setText("加载失败：" + d.error);
+                                stateView.setTextColor(WARN);
+                            } else {
+                                stateView.setText("显示的是缓存内容  刷新失败：" + d.error);
+                                stateView.setTextColor(WARN);
+                            }
+                            return;
+                        }
+                        detail = d;
+                        Prefs.starPut(DetailActivity.this, repo, d.stars);
+                        if (cached == null || !Gh.detailToJson(cached).equals(Gh.detailToJson(d))) {
+                            buildContent(d);
+                            translateAll();
+                        }
+                    }
+                });
+            }
+        }).start();
+    }
+
+    void buildContent(Gh.Detail d) {
+        if (d.desc != null && !d.desc.isEmpty()) Prefs.descPut(this, repo, d.desc);
+        content.removeAllViews();
+        titleView.setText(repo.contains("/") ? repo.substring(repo.indexOf('/') + 1) : repo);
+
+        // 简介卡（作者 + 收藏）
+        LinearLayout box = new LinearLayout(this);
+        card(box);
+        LinearLayout h = new LinearLayout(this);
+        h.setOrientation(LinearLayout.HORIZONTAL);
+        h.setGravity(Gravity.CENTER_VERTICAL);
+        TextView lb = tv("简介", 12, DIM, true);
+        h.addView(lb, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        toggleView = tv("译文", 11, ACC, false);
+        toggleView.setPadding(dp(6), dp(2), dp(2), dp(2));
+        toggleView.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                showZh = !showZh;
+                applyText();
+            }
+        });
+        h.addView(toggleView);
+        box.addView(h);
+
+        // 项目名称（译名）直接显示在简介上方，同一张卡片
+        String origName = repo.contains("/") ? repo.substring(repo.indexOf('/') + 1) : repo;
+        nameView = tv(zhName != null && !zhName.isEmpty() ? zhName : origName, 17, ACC, true);
+        nameView.setPadding(0, dp(10), 0, dp(2));
+        box.addView(nameView);
+
+        descView = tv(d.desc.isEmpty() ? "（没有简介）" : d.desc, 13, TXT, false);
+        descView.setPadding(0, dp(6), 0, 0);
+        descView.setTextIsSelectable(true);
+        box.addView(descView);
+
+        // 统计
+        LinearLayout st = new LinearLayout(this);
+        card(st);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.addView(stat("★ " + Gh.starText(d.stars)), new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        row.addView(stat("Fork " + Gh.starText(d.forks)), new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        row.addView(stat(d.language.isEmpty() ? "未知语言" : d.language), new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        st.addView(row);
+        TextView meta = tv((d.license.isEmpty() ? "" : "许可证 " + d.license + "   ")
+                + (d.updated.isEmpty() ? "" : "最近更新 " + d.updated), 11, DIM, false);
+        meta.setPadding(0, dp(8), 0, 0);
+        st.addView(meta);
+
+        if (!d.topics.isEmpty()) {
+            LinearLayout tp = new LinearLayout(this);
+            card(tp);
+            HorizontalScrollView hs = new HorizontalScrollView(this);
+            hs.setHorizontalScrollBarEnabled(false);
+            LinearLayout chips = new LinearLayout(this);
+            chips.setOrientation(LinearLayout.HORIZONTAL);
+            for (String t : d.topics) {
+                TextView c = tv(t, 11, ACC, false);
+                c.setPadding(dp(10), dp(5), dp(10), dp(5));
+                c.setBackground(pill(CARD, LINE));
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                clp.rightMargin = dp(6);
+                chips.addView(c, clp);
+            }
+            hs.addView(chips);
+            tp.addView(hs);
+        }
+
+        // 下载按钮
+        TextView dl = tv("↓  下载文件", 15, ONACC, true);
+        dlBtn = dl;
+        dl.setGravity(Gravity.CENTER);
+        dl.setPadding(dp(12), dp(14), dp(12), dp(14));
+        dl.setBackground(pill(ACC, 0));
+        PressFx.attach(dl);
+        dl.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                pickVersion();
+            }
+        });
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        dlp.topMargin = dp(2);
+        dlp.bottomMargin = dp(10);
+        content.addView(dl, dlp);
+
+        // 收藏：单独一行，放在下载按钮下面
+        boolean fav = Prefs.favHas(this, repo);
+        favBtn = tv(fav ? "★ 已收藏" : "☆ 收藏", 14, fav ? GOLD : TXT, true);
+        favBtn.setGravity(Gravity.CENTER);
+        favBtn.setPadding(dp(12), dp(12), dp(12), dp(12));
+        favBtn.setBackground(fav ? pill(0x22E3B341, 0) : pill(CARD, LINE));
+        PressFx.attach(favBtn);
+        favBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                if (Prefs.loggedIn(DetailActivity.this)) {
+                    toggleGithubStar();
+                } else {
+                    Prefs.favToggle(DetailActivity.this, repo);
+                    updateFavBtn();
+                }
+            }
+        });
+        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        flp.bottomMargin = dp(10);
+        content.addView(favBtn, flp);
+
+        // 下载状态行（重新挂到内容里，加载完成后不会被 content.removeAllViews 移除）
+        stateView = tv("", 12, SUB, false);
+        stateView.setPadding(dp(2), dp(2), dp(2), dp(8));
+        content.addView(stateView);
+
+        // README
+        LinearLayout rb = new LinearLayout(this);
+        card(rb);
+        readmeTitle = tv("README", 12, DIM, true);
+        rb.addView(readmeTitle);
+        readmeView = tv(d.readme.isEmpty() ? "（没有 README）" : d.readme, 12, TXT, false);
+        readmeView.setPadding(0, dp(8), 0, 0);
+        readmeView.setTextIsSelectable(true);
+        readmeView.setLineSpacing(dp(3), 1f);
+        rb.addView(readmeView);
+
+        // 社区评论（来自 GitHub Issues）
+        if (d.comments != null && !d.comments.isEmpty()) {
+            LinearLayout cb = new LinearLayout(this);
+            card(cb);
+            TextView ct = tv("评论  来自 GitHub Issues", 12, DIM, true);
+            cb.addView(ct);
+            for (final Gh.Comment cm : d.comments) {
+                LinearLayout crow = new LinearLayout(this);
+                crow.setOrientation(LinearLayout.VERTICAL);
+                crow.setPadding(0, dp(8), 0, dp(2));
+                TextView who = tv("@" + (cm.user.isEmpty() ? "匿名" : cm.user)
+                        + (cm.date.isEmpty() ? "" : "  " + cm.date)
+                        + (cm.replies > 0 ? "  " + cm.replies + " 条回复" : ""), 11, ACC, false);
+                who.setPadding(0, dp(2), 0, dp(2));
+                crow.addView(who);
+                TextView title = tv(cm.title, 13, TXT, true);
+                crow.addView(title);
+                if (cm.body != null && !cm.body.isEmpty()) {
+                    TextView body = tv(cm.body, 12, SUB, false);
+                    body.setPadding(0, dp(3), 0, dp(2));
+                    body.setMaxLines(3);
+                    body.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                    crow.addView(body);
+                }
+                crow.setOnClickListener(new View.OnClickListener() {
+                    public void onClick(View v) {
+                        openComments(cm);
+                    }
+                });
+                cb.addView(crow);
+            }
+            TextView more = tv("查看全部评论 ›", 12, ACC, false);
+            more.setPadding(0, dp(8), 0, 0);
+            more.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    Intent i = new Intent(DetailActivity.this, CommentsActivity.class);
+                    i.putExtra("repo", repo);
+                    i.putExtra("number", 0);
+                    Nav.enterForward = true;
+                    startActivity(i);
+                    overridePendingTransition(R.anim.slide_in_right, R.anim.slide_out_left);
+                }
+            });
+            cb.addView(more);
+        } else {
+            LinearLayout cb = new LinearLayout(this);
+            card(cb);
+            TextView ct = tv("评论  来自 GitHub Issues", 12, DIM, true);
+            cb.addView(ct);
+            TextView none = tv("这个项目暂时没有 Issue 评论", 12, SUB, false);
+            none.setPadding(0, dp(6), 0, 0);
+            cb.addView(none);
+        }
+
+
+        // 预加载的详情可能没有评论（旧缓存），不强制刷新
+    }
+
+    TextView stat(String s) {
+        TextView t = tv(s, 12, TXT, true);
+        t.setGravity(Gravity.CENTER);
+        t.setFontFeatureSettings("tnum");
+        return t;
+    }
+
+    void applyText() {
+        if (detail == null) return;
+        boolean hasZh = zhDesc != null && !zhDesc.isEmpty();
+        descView.setText(showZh && hasZh ? zhDesc : detail.desc);
+        boolean rz = zhReadme != null && !zhReadme.isEmpty();
+        readmeView.setText(showZh && rz ? zhReadme : detail.readme);
+        String origName = repo.contains("/") ? repo.substring(repo.indexOf('/') + 1) : repo;
+        if (nameView != null) {
+            nameView.setText(showZh && zhName != null && !zhName.isEmpty() ? zhName : origName);
+        }
+        toggleView.setText(showZh && (hasZh || rz) ? "原文" : "译文");
+    }
+
+    void openComments(Gh.Comment cm) {
+        Intent i = new Intent(this, CommentsActivity.class);
+        i.putExtra("repo", repo);
+        i.putExtra("number", cm.number);
+        i.putExtra("title", cm.title);
+        i.putExtra("body", cm.body);
+        i.putExtra("who", cm.user);
+        i.putExtra("date", cm.date);
+        Nav.enterForward = true;
+        startActivity(i);
+        overridePendingTransition(R.anim.slide_in_right, R.anim.slide_out_left);
+    }
+
+    void pickVersion() {
+        Downloader.pick(this, repo, new Downloader.OnPick() {
+            public void onPick(final Gh.Asset a, final String version) {
+                stateView.setText("检测最快通道…");
+                stateView.setTextColor(SUB);
+                Downloader.start(DetailActivity.this, repo, version, a, new Downloader.StartCb() {
+                    public void onStart(long id, int channel) {
+                        stateView.setText("已加入下载：" + a.name + "  通道 " + Net.DL_NAMES[channel]
+                               );
+                        stateView.setTextColor(OK);
+                    }
+
+                    public void onErr(String msg) {
+                        stateView.setText("下载失败：" + msg);
+                        stateView.setTextColor(WARN);
+                    }
+                });
+            }
+        });
+    }
+
+    void startDlPoll() {
+        if (dlPolling) return;
+        dlPolling = true;
+        dlUi.post(new Runnable() {
+            public void run() {
+                if (!dlPolling || repo == null) return;
+                DlProgress.Row r = DlProgress.activeByRepo(DetailActivity.this).get(repo);
+                if (r != null) {
+                    dlHadActive = true;
+                    int pct = r.pct();
+                    if (dlBtn != null) dlBtn.setText("下载中 " + pct + "%");
+                    if (stateView != null) {
+                        stateView.setTextColor(SUB);
+                        stateView.setText("下载中：" + r.title + "  " + pct + "%");
+                    }
+                } else {
+                    if (dlHadActive) {
+                        dlHadActive = false;
+                        DlProgress.Row ok = DlProgress.latestSuccessful(DetailActivity.this, repo);
+                        if (stateView != null && ok != null) {
+                            stateView.setTextColor(OK);
+                            stateView.setText("已下载：" + ok.title + "（可在下载页安装/打开）");
+                        }
+                    }
+                    if (dlBtn != null && dlBtn.getText().toString().startsWith("下载中")) {
+                        dlBtn.setText("↓  下载文件");
+                    }
+                }
+                dlUi.postDelayed(this, 800);
+            }
+        });
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        dlPolling = false;
+        dlUi.removeCallbacksAndMessages(null);
+    }
+
+    boolean starBusy = false;
+
+    void updateFavBtn() {
+        if (favBtn == null) return;
+        boolean fav = Prefs.favHas(this, repo);
+        favBtn.setText(fav ? "★ 已收藏" : "☆ 收藏");
+        favBtn.setTextColor(fav ? GOLD : TXT);
+        favBtn.setBackground(fav ? pill(0x22E3B341, 0) : pill(CARD, LINE));
+    }
+
+    /** 已登录时收藏 = GitHub 星标，先请求 GitHub 成功后再更新本地。 */
+    void toggleGithubStar() {
+        if (starBusy) return;
+        final boolean add = !Prefs.favHas(this, repo);
+        final String tok = Prefs.token(this);
+        starBusy = true;
+        favBtn.setText(add ? "收藏中…" : "取消中…");
+        new Thread(new Runnable() {
+            public void run() {
+                String err = null;
+                try {
+                    Gh.setStar(tok, repo, add);
+                } catch (Exception e) {
+                    err = e.getMessage() == null ? "同步失败" : e.getMessage();
+                }
+                final String fe = err;
+                runOnUiThread(new Runnable() {
+                    public void run() {
+                        starBusy = false;
+                        if (fe != null) {
+                            updateFavBtn();
+                            Toast.makeText(DetailActivity.this, "同步 GitHub 收藏失败：" + fe, Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        if (add != Prefs.favHas(DetailActivity.this, repo)) {
+                            Prefs.favToggle(DetailActivity.this, repo);
+                        }
+                        updateFavBtn();
+                        Toast.makeText(DetailActivity.this,
+                                add ? "已同步到 GitHub 星标" : "已从 GitHub 星标移除", Toast.LENGTH_SHORT).show();
+                    }
+                });
+            }
+        }).start();
+    }
+
+    // ----------------------------------------------------------- 翻译
+
+    void translateAll() {
+        if (detail == null) return;
+        updateAiBar("翻译中");
+        translateName();
+        translateDesc();
+        translateReadme();
+    }
+
+    void translateName() {
+        final String nm = repo.contains("/") ? repo.substring(repo.indexOf('/') + 1) : repo;
+        Trans.zh(this, nm, new Trans.Cb() {
+            public void done(final String zh, final String err) {
+                runOnUiThread(new Runnable() {
+                    public void run() {
+                        if (zh != null && !zh.trim().isEmpty()) {
+                            zhName = zh.trim();
+                            applyText();
+                        }
+                    }
+                });
+            }
+        });
+    }
+
+    void updateAiBar(String state) {
+        if (!Trans.aiOn(this)) {
+            aiBar.setVisibility(View.GONE);
+            return;
+        }
+        aiBar.setVisibility(View.VISIBLE);
+        aiBar.setText("AI 翻译（" + state + "）  本次已用 " + Trans.sessionTokens + " tokens  预估 ¥"
+                + String.format(Locale.US, "%.4f", Trans.sessionCostUsd * 7.2));
+    }
+
+    void translateDesc() {
+        Trans.zh(this, detail.desc, new Trans.Cb() {
+            public void done(final String zh, final String err) {
+                runOnUiThread(new Runnable() {
+                    public void run() {
+                        if (zh != null && !zh.isEmpty()) {
+                            zhDesc = zh;
+                            applyText();
+                        }
+                        updateAiBar("已完成");
+                    }
+                });
+            }
+        });
+    }
+
+    void translateReadme() {
+        if (detail.readme == null || detail.readme.isEmpty()) return;
+        if (readmeTitle != null) readmeTitle.setText("README  翻译中…");
+        Trans.zh(this, detail.readme, new Trans.Cb() {
+            public void done(final String zh, final String err) {
+                runOnUiThread(new Runnable() {
+                    public void run() {
+                        if (zh != null && !zh.isEmpty()) zhReadme = zh;
+                        if (readmeTitle != null) {
+                            readmeTitle.setText(err == null ? "README  已自动翻译" : "README  翻译不可用，显示原文");
+                        }
+                        applyText();
+                        updateAiBar("已完成");
+                    }
+                });
+            }
+        });
+    }
+
+    boolean leaving = false;
+
+    public void finish() {
+        if (leaving || pageRoot == null || pageRoot.getWidth() == 0) {
+            doFinish();
+            return;
+        }
+        leaving = true;
+        float w = getResources().getDisplayMetrics().widthPixels;
+        pageRoot.animate().translationX(w).setDuration(180).withEndAction(new Runnable() {
+            public void run() {
+                doFinish();
+            }
+        }).start();
+    }
+
+    void doFinish() {
+        super.finish();
+        overridePendingTransition(0, 0);
+    }
+}

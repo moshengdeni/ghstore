@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="cc.ghstore"
+    android:versionCode="105"
+    android:versionName="11.8">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <application
+        android:label="GitHub 商店"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:theme="@android:style/Theme.Material.NoActionBar"
+        android:usesCleartextTraffic="false"
+        android:networkSecurityConfig="@xml/nsc"
+        android:allowBackup="true"
+        android:supportsRtl="true">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:theme="@style/PageTheme"
+            android:windowSoftInputMode="adjustResize|stateAlwaysHidden"
+            android:configChanges="orientation|screenSize|keyboardHidden|uiMode">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".ImageViewerActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".StatsActivity"
+            android:theme="@style/PageTheme"
+            android:exported="false" />
+
+        <activity
+            android:name=".WebTokenActivity"
+            android:theme="@style/PageTheme"
+            android:exported="false" />
+
+        <activity
+            android:name=".LoginActivity"
+            android:theme="@style/PageTheme"
+            android:exported="false" />
+
+        <activity
+            android:name=".DonateActivity"
+            android:theme="@style/PageTheme"
+            android:exported="false" />
+
+        <activity
+            android:name=".SearchActivity"
+            android:theme="@style/PageTheme"
+            android:windowSoftInputMode="stateAlwaysHidden"
+            android:exported="false" />
+
+        <activity
+            android:name=".DetailActivity"
+            android:theme="@style/PageTheme"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".SettingsActivity"
+            android:theme="@style/PageTheme"
+            android:exported="false" />
+
+        <activity
+            android:name=".CommentsActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".FavoritesActivity"
+            android:theme="@style/PageTheme"
+            android:exported="false" />
+
+        <activity
+            android:name=".DownloadActivity"
+            android:theme="@style/PageTheme"
+            android:exported="false" />
+
+        <provider
+            android:name=".ApkProvider"
+            android:authorities="cc.ghstore.files"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+    </application>
+</manifest>
