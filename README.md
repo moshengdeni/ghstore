@@ -61,8 +61,6 @@ docs/                    宣传图、图标等展示素材
 ```
 
 ## 说明
-
--dname "CN=GH Store, OU=dev, O=ghstore, L=CN, C=CN" -dname "CN=GH Store, OU=dev, O=ghstore, L=CN, C=CN" -dname "CN=GH Store, OU=dev, O=ghstore, L=CN, C=CN" -dname "CN=GH Store, OU=dev, O=ghstore" -dname "CN=GH Store, OU=dev, O=ghstore" -dname "CN=GH Store, OU=dev, C=CN" -dname "CN=GH Store, OU=dev, O=ghstore" -dname "CN=GH Store, OU=dev, O=ghstore" -dname "CN=GH Store, OU=dev, O=ghstore" -dname "CN=GH Store, O=ghstore, O=ghstore" -dname "CN=GH Store, OU=dev, O=ghstore, L=CN, C=CN" -dname "CN=GH Store, OU=dev, O=ghstore, O=ghstore" -dname "CN=GH Store, O=GH Store O=ghstore" -dname "CN=GH Store, OU=dev, O=ghstore" -dname "CN=GH Store, O=ghstore, O=ghstore" -dname "CN=GH Store, OU=dev, O=ghstore, L=CN, C=CN" -dname "CN=GH Store, OU=dev, O=ghstore, O=ghstore" -dname "CN=GH Store, O=GH Store O=ghstore" -dname "CN=GH Store, OU=dev, O=ghstore" -dname "CN=GH Store, O=ghstore, O=ghstore" -dname "CN=GH Store, OU=dev, O=ghstore, L=CN, C=CN" -dname "CN=GH Store, OU=dev, O=ghstore, O=ghstore" -dname "CN=GH Store, O=GH Store O=ghstore" -dname "CN=GH Store, OU=dev, O=ghstore" -dname "CN=GH Store, O=ghstore, O=ghstore" -dname "CN=GH Store, OU=dev, O=ghstore, L=CN, C=CN" -dname "CN=GH Store, OU=dev, O=ghstore, O=ghstore" -dname "CN=GH Store, O=GH Store O=ghstore" -dname "CN=GH Store, OU=dev, O=ghstore" -dname "CN=GH Store, O=ghstore, O=ghstore" -dname "CN=GH Store, OU=dev, O=ghstore, L=CN, C=CN" -dname "CN=GH Store, OU=dev, O=ghstore, O=ghstore" -dname "CN=GH Store, O=GH Store
 - 本项目仅用于学习与个人使用，与 GitHub 官方无关联。
 
 ## 许可证
