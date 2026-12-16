@@ -25,3 +25,6 @@ app/
 build.gradle
 settings.gradle
 gradle.properties
+
+# internal workspace notes
+AGENTS.md

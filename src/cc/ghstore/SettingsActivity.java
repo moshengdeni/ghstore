@@ -118,6 +118,8 @@ public class SettingsActivity extends Activity implements Dock.Host {
         reloadPalette();
         buildUi();
         Bars.applyIconFlags(this);
+        // 亮/暗、毛玻璃、强调色变化后立刻刷新其它已打开页面，不等切过去才刷新
+        ThemeSync.refreshOthers(this);
         if (sv != null) {
             final int fy = y;
             // 在布局完成、首帧绘制前恢复滚动位置，避免重建时先闪一下顶部
@@ -236,7 +238,6 @@ public class SettingsActivity extends Activity implements Dock.Host {
                 rebuildKeepScroll();
             }
         }));
-
         look.addView(tv("主题颜色", 12, SUB, false));
         LinearLayout colors = new LinearLayout(this);
         colors.setOrientation(LinearLayout.HORIZONTAL);
@@ -257,6 +258,18 @@ public class SettingsActivity extends Activity implements Dock.Host {
         }
         look.addView(colors);
 
+        // ---------- 开屏动画（独立卡片显示） ----------
+        LinearLayout splashCard = card();
+        final LinearLayout[] splashRef = new LinearLayout[1];
+        LinearLayout splashToggle = toggleRow("开屏动画", Prefs.splashOn(this), new Runnable() {
+            public void run() {
+                boolean now = !Prefs.splashOn(SettingsActivity.this);
+                Prefs.setSplashOn(SettingsActivity.this, now);
+                setToggle(splashRef[0], now);
+            }
+        });
+        splashRef[0] = splashToggle;
+        splashCard.addView(splashToggle);
 
         // ---------- Token ----------
         LinearLayout tokenCard = card();
@@ -500,14 +513,74 @@ public class SettingsActivity extends Activity implements Dock.Host {
         } catch (Exception ignore) {
         }
         aboutCard.addView(row("版本", verName));
-        LinearLayout upRow = row("检查更新", "当前 " + verName + "  ›");
+        final LinearLayout upRow = new LinearLayout(this);
+        upRow.setOrientation(LinearLayout.HORIZONTAL);
+        upRow.setGravity(Gravity.CENTER_VERTICAL);
+        upRow.setPadding(0, dp(9), 0, dp(9));
+        upRow.addView(tv("检查更新", 12, TXT, false), new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        final FrameLayout upRight = new FrameLayout(this);
+        final TextView updateVal = tv("当前 " + verName + "  ›", 12, SUB, false);
+        updateVal.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+        upRight.addView(updateVal, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.END | Gravity.CENTER_VERTICAL));
+        final android.widget.ProgressBar updateSpin = new android.widget.ProgressBar(
+                this, null, android.R.attr.progressBarStyleSmall);
+        updateSpin.setIndeterminate(true);
+        try {
+            updateSpin.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(ACC));
+        } catch (Exception ignore) {
+        }
+        float density = getResources().getDisplayMetrics().density;
+        int spinSize = (int) (18 * density);
+        FrameLayout.LayoutParams spinLp = new FrameLayout.LayoutParams(spinSize, spinSize,
+                Gravity.END | Gravity.CENTER_VERTICAL);
+        upRight.addView(updateSpin, spinLp);
+        updateSpin.setVisibility(View.GONE);
+        upRow.addView(upRight);
         upRow.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
-                UpdateChecker.checkManual(SettingsActivity.this);
+                if (updateSpin.getVisibility() == View.VISIBLE) return;
+                updateVal.setVisibility(View.INVISIBLE);
+                updateSpin.setVisibility(View.VISIBLE);
+                final long startMs = android.os.SystemClock.uptimeMillis();
+                final android.os.Handler uiHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+                boolean accepted = UpdateChecker.checkManual(SettingsActivity.this, new Runnable() {
+                    public void run() {
+                        // 加载动画至少展示 3 秒，即使检查结果更早返回
+                        long elapsed = android.os.SystemClock.uptimeMillis() - startMs;
+                        long remain = 3000L - elapsed;
+                        Runnable showDone = new Runnable() {
+                            public void run() {
+                                if (isFinishing() || isDestroyed()) return;
+                                updateSpin.setVisibility(View.GONE);
+                                updateVal.setVisibility(View.VISIBLE);
+                            }
+                        };
+                        if (remain > 0) uiHandler.postDelayed(showDone, remain);
+                        else showDone.run();
+                    }
+                });
+                if (!accepted) {
+                    // 已有请求在途：恢复按钮显示，不重复提交
+                    updateSpin.setVisibility(View.GONE);
+                    updateVal.setVisibility(View.VISIBLE);
+                }
             }
         });
         PressFx.attach(upRow);
         aboutCard.addView(upRow);
+        LinearLayout repoRow = row("开源仓库", "moshengdeni/ghstore  ›");
+        repoRow.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { openUrl("https://github.com/moshengdeni/ghstore"); }
+        });
+        aboutCard.addView(repoRow);
+        LinearLayout issueRow = row("问题反馈", "GitHub Issues  ›");
+        issueRow.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { openUrl("https://github.com/moshengdeni/ghstore/issues"); }
+        });
+        aboutCard.addView(issueRow);
         aboutCard.addView(row("开发者", "jjm"));
         aboutCard.addView(row("数据来源", "GitHub REST API"));
         aboutCard.addView(row("翻译", "Google / MyMemory / GitHub Models"));
@@ -647,6 +720,14 @@ public class SettingsActivity extends Activity implements Dock.Host {
             rebuildKeepScroll();
         }
         playEnter();
+    }
+
+    void openUrl(String url) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)));
+        } catch (Exception e) {
+            toast("打开浏览器失败");
+        }
     }
 
     void refreshTokenState() {

@@ -652,18 +652,29 @@ public class DownloadActivity extends Activity implements Dock.Host {
                 return true;
             }
         });
-        if (!active) {
-            final File target = innerApk != null ? innerApk : it.file;
-            card.setOnClickListener(new View.OnClickListener() {
-                public void onClick(View v) {
+        final File target = innerApk != null ? innerApk : it.file;
+        // 点击卡片：进入对应项目详情（没有仓库信息时才退回原来的“打开/安装文件”行为）
+        card.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                String repo = it.repo == null ? "" : it.repo.trim();
+                if (repo.indexOf('/') > 0) {
+                    Nav.enterForward = true;
+                    Nav.pendingEnterDir = 1;
+                    Intent di = new Intent(DownloadActivity.this, DetailActivity.class);
+                    di.putExtra("repo", repo);
+                    startActivity(di);
+                    overridePendingTransition(0, 0);
+                    return;
+                }
+                if (!active) {
                     if (target != null && target.exists()) {
                         if (target.getName().toLowerCase().endsWith(".apk")) install(target);
                         else FileOpen.openOrShare(DownloadActivity.this, target);
                     } else if (isZip(it.name) && it.file != null) doUnzip(it);
                     else toast("文件不存在，删除后重新下载");
                 }
-            });
-        }
+            }
+        });
 
         act.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {

@@ -2,6 +2,9 @@ package cc.ghstore;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -41,7 +44,9 @@ public class Dock {
             item.setText(labels[i]);
             item.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
             item.setGravity(Gravity.CENTER);
-            item.setPadding(dp(act, 8), dp(act, 8), dp(act, 8), dp(act, 8));
+            item.setPadding(dp(act, 5), dp(act, 8), dp(act, 5), dp(act, 8));
+            item.setMinHeight(dp(act, 42));
+            item.setMinWidth(dp(act, 56));
             item.setTextColor(on ? p.onAccent : p.sub);
             item.setTypeface(null, on ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
             item.setBackground(on ? Glass.make(act, p.accent, 0, 999, false) : null);
@@ -51,16 +56,17 @@ public class Dock {
                     go(act, idx, current);
                 }
             });
+            // 四等分铺满，项与项之间不留缝，整块区域都可点击
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-            lp.leftMargin = dp(act, 2);
-            lp.rightMargin = dp(act, 2);
+            lp.leftMargin = 0;
+            lp.rightMargin = 0;
             bar.addView(item, lp);
         }
         FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT);
         blp.gravity = Gravity.BOTTOM;
-        blp.leftMargin = dp(act, 14);
-        blp.rightMargin = dp(act, 14);
+        blp.leftMargin = dp(act, 12);
+        blp.rightMargin = dp(act, 12);
         blp.bottomMargin = dp(act, 10);
         container.addView(bar, blp);
         return bar;

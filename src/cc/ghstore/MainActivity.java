@@ -64,6 +64,9 @@ public class MainActivity extends Activity implements Dock.Host {
     int BG, CARD, LINE, TXT, SUB, ACC, OK, WARN, ERR, GOLD, DIM, CHIP, ONACC;
 
     LinearLayout root, listBox, foot, tabRow, dockBar, historyRow;
+    View introNav, introContent;
+    boolean introPending = false, introActive = false;
+    long introStartAt = 0;
     HorizontalScrollView historyScroll;
     LinearLayout historyLine;
     PullScrollView scroll;
@@ -132,6 +135,7 @@ public class MainActivity extends Activity implements Dock.Host {
         buildUi();
         showTab(TAB_REC);
         UpdateChecker.checkOnLaunch(this);
+        playIntro();
     }
 
     @Override
@@ -164,6 +168,14 @@ public class MainActivity extends Activity implements Dock.Host {
     }
 
     void preCard(View wrap, int idx) {
+        if (introActive) {
+            wrap.setTranslationX(-dp(64));
+            wrap.setTranslationY(0);
+            wrap.setScaleX(1f);
+            wrap.setScaleY(1f);
+            wrap.setAlpha(0f);
+            return;
+        }
         float f = cardFactor(idx);
         wrap.setTranslationY(dp(34) * f);
         wrap.setScaleX(1f - 0.06f * f);
@@ -171,6 +183,20 @@ public class MainActivity extends Activity implements Dock.Host {
     }
 
     void animateCard(View wrap, int idx) {
+        if (introActive) {
+            long elapsed = android.os.SystemClock.uptimeMillis() - introStartAt;
+            long base = Math.max(0L, 320L - elapsed);
+            long delay = base + Math.min(idx, 10) * 55L;
+            wrap.setTranslationX(-dp(64));
+            wrap.setTranslationY(0);
+            wrap.setScaleX(1f);
+            wrap.setScaleY(1f);
+            wrap.setAlpha(0f);
+            wrap.animate().translationX(0f).alpha(1f)
+                    .setStartDelay(delay).setDuration(300)
+                    .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+            return;
+        }
         float f = cardFactor(idx);
         if (f <= 0.02f) {
             wrap.setTranslationY(0);
@@ -254,22 +280,13 @@ public class MainActivity extends Activity implements Dock.Host {
         LinearLayout navWrap = new LinearLayout(this);
         navWrap.setOrientation(LinearLayout.VERTICAL);
         navWrap.setBackgroundColor(Glass.navColor(this));
+        introNav = navWrap;
 
-        // ---- 顶栏：标题靠左，无图标、不可点击 ----
-        LinearLayout top = new LinearLayout(this);
-        top.setOrientation(LinearLayout.HORIZONTAL);
-        top.setGravity(Gravity.CENTER_VERTICAL);
-        top.setPadding(dp(16), dp(14), dp(16), dp(2));
-        TextView title = tv("代码货架", 19, TXT, true);
-        top.addView(title);
-        navWrap.addView(top, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-
-        // ---- 搜索行 ----
+        // ---- 搜索行（主页顶部不再显示标题/图标，搜索框直接贴到状态栏下方） ----
         LinearLayout searchRow = new LinearLayout(this);
         searchRow.setOrientation(LinearLayout.HORIZONTAL);
         searchRow.setGravity(Gravity.CENTER_VERTICAL);
-        searchRow.setPadding(dp(16), dp(10), dp(16), dp(4));
+        searchRow.setPadding(dp(16), dp(14), dp(16), dp(4));
 
         search = new EditText(this);
         search.setHint("输入仓库或项目名称");
@@ -416,6 +433,7 @@ public class MainActivity extends Activity implements Dock.Host {
         }
 
         FrameLayout contentWrap = new FrameLayout(this);
+        introContent = contentWrap;
         contentWrap.addView(scroll, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         View topFade = new View(this);
@@ -445,6 +463,41 @@ public class MainActivity extends Activity implements Dock.Host {
         }, 500);
         paintTabs();
         paintHistory();
+        if (getIntent() != null && getIntent().getBooleanExtra("intro", false)) {
+            introPending = true;
+            introActive = true;
+            introStartAt = android.os.SystemClock.uptimeMillis();
+            introNav.setAlpha(0f);
+            introNav.setTranslationY(-dp(28));
+            dockBar.setAlpha(0f);
+            dockBar.setTranslationY(dp(76));
+            introContent.setAlpha(0f);
+            ui.postDelayed(new Runnable() {
+                public void run() {
+                    introActive = false;
+                }
+            }, 7000);
+        }
+    }
+
+    /** 主页入场：搜索栏/筛选/推荐/星榜从上方弹出，dock 从下方弹出，内容区域随后显现。 */
+    void playIntro() {
+        if (!introPending) return;
+        introPending = false;
+        android.view.animation.DecelerateInterpolator dec =
+                new android.view.animation.DecelerateInterpolator();
+        if (introNav != null) {
+            introNav.animate().translationY(0f).alpha(1f)
+                    .setStartDelay(40).setDuration(300).setInterpolator(dec).start();
+        }
+        if (dockBar != null) {
+            dockBar.animate().translationY(0f).alpha(1f)
+                    .setStartDelay(140).setDuration(340).setInterpolator(dec).start();
+        }
+        if (introContent != null) {
+            introContent.animate().alpha(1f)
+                    .setStartDelay(230).setDuration(200).setInterpolator(dec).start();
+        }
     }
 
     void paintHistory() {
@@ -1368,6 +1421,11 @@ public class MainActivity extends Activity implements Dock.Host {
             Nav.pendingEnterDir = 1;
             startActivity(new Intent(this, StatsActivity.class));
             overridePendingTransition(0, 0);
+            return;
+        }
+        if ("测试更新弹窗jjm".equals(q)) {
+            search.setText("");
+            UpdateChecker.showTestDialog(this);
             return;
         }
         searchRaw = q;
