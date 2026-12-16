@@ -508,6 +508,16 @@ public class SettingsActivity extends Activity implements Dock.Host {
         });
         PressFx.attach(upRow);
         aboutCard.addView(upRow);
+        LinearLayout repoRow = row("开源仓库", "moshengdeni/ghstore  ›");
+        repoRow.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { openUrl("https://github.com/moshengdeni/ghstore"); }
+        });
+        aboutCard.addView(repoRow);
+        LinearLayout issueRow = row("问题反馈", "GitHub Issues  ›");
+        issueRow.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { openUrl("https://github.com/moshengdeni/ghstore/issues"); }
+        });
+        aboutCard.addView(issueRow);
         aboutCard.addView(row("开发者", "jjm"));
         aboutCard.addView(row("数据来源", "GitHub REST API"));
         aboutCard.addView(row("翻译", "Google / MyMemory / GitHub Models"));
@@ -647,6 +657,14 @@ public class SettingsActivity extends Activity implements Dock.Host {
             rebuildKeepScroll();
         }
         playEnter();
+    }
+
+    void openUrl(String url) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)));
+        } catch (Exception e) {
+            toast("打开浏览器失败");
+        }
     }
 
     void refreshTokenState() {
