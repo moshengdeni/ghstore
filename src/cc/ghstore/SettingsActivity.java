@@ -307,6 +307,7 @@ public class SettingsActivity extends Activity implements Dock.Host {
                 if (!instExpanded) {
                     instShowAllUpdates = false;
                     instShowUnmatched = false;
+                    instShowFound = true;
                 }
                 sortEnsureSelected();
                 if (instCache != null) renderInstalled(instCache, 0, 0);
@@ -328,6 +329,8 @@ public class SettingsActivity extends Activity implements Dock.Host {
             public void onClick(View v) {
                 instShowAllUpdates = !instShowAllUpdates;
                 instExpanded = true;
+                instShowFound = true;
+                instShowUnmatched = false;
                 if (instCache != null) renderInstalled(instCache, 0, 0);
             }
         });
@@ -861,13 +864,35 @@ public class SettingsActivity extends Activity implements Dock.Host {
         if (!batchLaunching && batchFiles != null && !batchFiles.isEmpty()) {
             installBatchNext();
         }
-        if (Prefs.needInstRecheck(this)) {
+        boolean installedChanged = false;
+        if (instCache != null && !instCache.isEmpty()) {
+            android.content.pm.PackageManager pm = getPackageManager();
+            for (InstalledProjects.App x : instCache) {
+                try {
+                    android.content.pm.PackageInfo pi = pm.getPackageInfo(x.pkg, 0);
+                    String v = pi.versionName == null ? "" : pi.versionName;
+                    String oldV = x.installed == null ? "" : x.installed;
+                    if (!v.equals(oldV)) { installedChanged = true; break; }
+                    if (x.installedVCode > 0) {
+                        long vc = android.os.Build.VERSION.SDK_INT >= 28
+                                ? pi.getLongVersionCode() : pi.versionCode;
+                        if (vc != x.installedVCode) { installedChanged = true; break; }
+                    }
+                } catch (Exception e) {
+                    installedChanged = true;
+                    break;
+                }
+            }
+        }
+        if (Prefs.needInstRecheck(this) || installedChanged) {
             Prefs.setNeedInstRecheck(this, false);
             java.util.ArrayList<String> saved = Prefs.instPkgs(this);
-            if (!saved.isEmpty()) {
-                // 应用安装/更新/卸载后，自动重新检测上次选中的应用，不需要再次手动选择
-                startManualInstalledScan(saved);
+            if (saved.isEmpty() && instCache != null) {
+                for (InstalledProjects.App x : instCache) {
+                    if (x.pkg != null && !saved.contains(x.pkg)) saved.add(x.pkg);
+                }
             }
+            if (!saved.isEmpty()) startManualInstalledScan(saved);
         }
         playEnter();
     }
@@ -893,6 +918,7 @@ public class SettingsActivity extends Activity implements Dock.Host {
         instShowAllUpdates = false;
         instExpanded = false;
         instShowUnmatched = false;
+        instShowFound = true;
         if (instAllUpdatesBtn != null) instAllUpdatesBtn.setVisibility(View.GONE);
         instListBox.setVisibility(View.GONE);
         instListBox.removeAllViews();
@@ -939,6 +965,7 @@ public class SettingsActivity extends Activity implements Dock.Host {
         instShowAllUpdates = false;
         instExpanded = false;
         instShowUnmatched = false;
+        instShowFound = true;
         if (instAllUpdatesBtn != null) instAllUpdatesBtn.setVisibility(View.GONE);
         instListBox.setVisibility(View.GONE);
         instListBox.removeAllViews();
@@ -1087,6 +1114,9 @@ public class SettingsActivity extends Activity implements Dock.Host {
             instStatus.setText("识别到 " + list.size() + " 个已安装的 GitHub 项目");
         }
         instListBox.removeAllViews();
+        java.util.List<String> pkgsToSave = new ArrayList<String>();
+        for (InstalledProjects.App x : list) if (x.pkg != null) pkgsToSave.add(x.pkg);
+        if (!pkgsToSave.isEmpty()) Prefs.setInstPkgs(this, pkgsToSave);
         int updateCount = 0;
         for (InstalledProjects.App x : list) if (x.hasUpdate) updateCount++;
         java.util.List<InstalledProjects.App> display = list;
@@ -1122,46 +1152,101 @@ public class SettingsActivity extends Activity implements Dock.Host {
                     ? ("查看全部识别结果（" + list.size() + "）")
                     : ("只看有更新（" + updateCount + "）"));
         }
+        java.util.List<InstalledProjects.App> ups = new ArrayList<InstalledProjects.App>();
+        java.util.List<InstalledProjects.App> oks = new ArrayList<InstalledProjects.App>();
         java.util.List<InstalledProjects.App> unmatched = new ArrayList<InstalledProjects.App>();
         for (int i = 0; i < display.size(); i++) {
             InstalledProjects.App a = display.get(i);
             boolean found = a.repo != null && a.repo.indexOf('/') > 0;
-            if (!found) {
-                unmatched.add(a);
-                continue;
-            }
-            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            rlp.bottomMargin = dp(Design.SPACE_8);
-            instListBox.addView(buildInstalledRow(a), rlp);
+            if (!found) unmatched.add(a);
+            else if (a.hasUpdate) ups.add(a);
+            else oks.add(a);
         }
-        if (!unmatched.isEmpty()) {
-            final boolean showU = instShowUnmatched;
-            TextView foldBtn = tv("未找到的应用（" + unmatched.size() + "）  " + (showU ? "▴" : "▾"),
-                    12, WARN, true);
-            foldBtn.setGravity(Gravity.CENTER);
-            foldBtn.setPadding(dp(12), dp(8), dp(12), dp(8));
-            foldBtn.setBackground(pill(Glass.wash(WARN), 0));
-            foldBtn.setOnClickListener(new View.OnClickListener() {
-                public void onClick(View v) {
-                    instShowUnmatched = !instShowUnmatched;
-                    if (instCache != null) renderInstalled(instCache, 0, 0);
-                }
-            });
-            PressFx.attach(foldBtn);
-            LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            flp.gravity = Gravity.END;
-            flp.topMargin = dp(Design.SPACE_4);
-            flp.bottomMargin = dp(Design.SPACE_8);
-            instListBox.addView(foldBtn, flp);
-            if (showU) {
-                for (InstalledProjects.App a : unmatched) {
+        int foundCount = ups.size() + oks.size();
+        // 两个视图互斥：当前显示的类别不再显示按钮，只保留另一个类别的切换按钮
+        if (!instShowFound && !instShowUnmatched) instShowFound = true;
+        if (instShowUnmatched && unmatched.isEmpty()) {
+            instShowUnmatched = false;
+            instShowFound = true;
+        }
+        if (instShowFound && foundCount == 0 && !unmatched.isEmpty()) {
+            instShowFound = false;
+            instShowUnmatched = true;
+        }
+        if (instShowFound) instShowUnmatched = false;
+        if (!display.isEmpty()) {
+            if (instShowFound && !unmatched.isEmpty()) {
+                // 当前已找到视图：隐藏“已找到”按钮，只提供“未找到”切换按钮
+                TextView switchBtn = tv("未找到（" + unmatched.size() + "）", 12, WARN, true);
+                switchBtn.setGravity(Gravity.CENTER);
+                switchBtn.setPadding(dp(12), dp(8), dp(12), dp(8));
+                switchBtn.setBackground(pill(Glass.wash(WARN), 0));
+                switchBtn.setOnClickListener(new View.OnClickListener() {
+                    public void onClick(View v) {
+                        instShowFound = false;
+                        instShowUnmatched = true;
+                        if (instCache != null) renderInstalled(instCache, 0, 0);
+                    }
+                });
+                PressFx.attach(switchBtn);
+                LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT);
+                blp.gravity = Gravity.END;
+                blp.bottomMargin = dp(Design.SPACE_8);
+                instListBox.addView(switchBtn, blp);
+            } else if (!instShowFound && foundCount > 0) {
+                // 当前未找到视图：隐藏“未找到”按钮，只提供“已找到”切换按钮
+                TextView switchBtn = tv("已找到（" + foundCount + "）", 12, ACC, true);
+                switchBtn.setGravity(Gravity.CENTER);
+                switchBtn.setPadding(dp(12), dp(8), dp(12), dp(8));
+                switchBtn.setBackground(pill(Glass.wash(ACC), 0));
+                switchBtn.setOnClickListener(new View.OnClickListener() {
+                    public void onClick(View v) {
+                        instShowFound = true;
+                        instShowUnmatched = false;
+                        if (instCache != null) renderInstalled(instCache, 0, 0);
+                    }
+                });
+                PressFx.attach(switchBtn);
+                LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT);
+                blp.gravity = Gravity.END;
+                blp.bottomMargin = dp(Design.SPACE_8);
+                instListBox.addView(switchBtn, blp);
+            }
+        }
+        if (instShowFound) {
+            if (!ups.isEmpty()) {
+                TextView sh = tv("有更新（" + ups.size() + "）", 11, ACC, true);
+                sh.setPadding(dp(2), dp(4), 0, dp(4));
+                instListBox.addView(sh);
+                for (InstalledProjects.App a : ups) {
                     LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
                             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
                     rlp.bottomMargin = dp(Design.SPACE_8);
                     instListBox.addView(buildInstalledRow(a), rlp);
                 }
+            }
+            if (!oks.isEmpty()) {
+                TextView sh = tv("无更新（" + oks.size() + "）", 11, DIM, true);
+                sh.setPadding(dp(2), dp(4), 0, dp(4));
+                instListBox.addView(sh);
+                for (InstalledProjects.App a : oks) {
+                    LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                    rlp.bottomMargin = dp(Design.SPACE_8);
+                    instListBox.addView(buildInstalledRow(a), rlp);
+                }
+            }
+        }
+        if (instShowUnmatched) {
+            for (InstalledProjects.App a : unmatched) {
+                LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                rlp.bottomMargin = dp(Design.SPACE_8);
+                instListBox.addView(buildInstalledRow(a), rlp);
             }
         }
         if (display.isEmpty()) {
@@ -1694,6 +1779,7 @@ public class SettingsActivity extends Activity implements Dock.Host {
     boolean instShowAllUpdates = false;
     boolean instExpanded = false;
     boolean instShowUnmatched = false;
+    boolean instShowFound = true;
     android.widget.ProgressBar instProgress;
     java.util.List<File> batchFiles = new ArrayList<File>();
     boolean batchLaunching = false;

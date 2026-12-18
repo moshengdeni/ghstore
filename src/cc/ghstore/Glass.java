@@ -382,24 +382,24 @@ public class Glass {
                 fill.setShader(new LinearGradient(0, b.top, 0, b.bottom,
                         0x73FFFFFF, 0x59FFFFFF, Shader.TileMode.CLAMP));
                 sheen.setShader(new LinearGradient(b.left, b.top, b.right, b.top + b.height() * 0.55f,
-                        0x2AFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
+                        0x14FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
                 edge.setColor(0xB3FFFFFF); // 70% 半透明白
             } else {
                 // 暗色下卡片用暗色玻璃底（约 26% → 19%），边框仍是半透明白
                 fill.setShader(new LinearGradient(0, b.top, 0, b.bottom,
                         0x421B212B, 0x30151A22, Shader.TileMode.CLAMP));
                 sheen.setShader(new LinearGradient(b.left, b.top, b.right, b.top + b.height() * 0.55f,
-                        0x14FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
+                        0x0CFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
                 edge.setColor(0x80FFFFFF); // 50% 半透明白
             }
             // 顶部左上方柔光，制造上亮下暗的立体层次
             glow.setShader(new RadialGradient(b.left + b.width() * 0.22f, b.top + b.height() * 0.12f,
                     Math.max(1f, b.width() * 0.75f),
-                    new int[]{light ? 0x33FFFFFF : 0x22FFFFFF, 0x00000000},
+                    new int[]{light ? 0x16FFFFFF : 0x12FFFFFF, 0x00000000},
                     new float[]{0f, 1f}, Shader.TileMode.CLAMP));
             edge.setShader(new LinearGradient(b.left, b.top, b.right, b.bottom,
-                    light ? new int[]{0x80FFFFFF, 0x33FFFFFF, 0x14FFFFFF}
-                            : new int[]{0x66FFFFFF, 0x2EFFFFFF, 0x14FFFFFF},
+                    light ? new int[]{0x66FFFFFF, 0x2EFFFFFF, 0x12FFFFFF}
+                            : new int[]{0x55FFFFFF, 0x26FFFFFF, 0x12FFFFFF},
                     null, Shader.TileMode.CLAMP));
             edge.setStrokeWidth(Math.max(1f, density * 0.8f)); // 更细的白边（约 0.8dp）
         }
@@ -418,7 +418,7 @@ public class Glass {
             if (!light) {
                 float shH = Math.min(r.height() * 0.20f, 9f * density);
                 shadow.setShader(new LinearGradient(0, r.bottom - shH, 0, r.bottom,
-                        0x00000000, 0x1A000000, Shader.TileMode.CLAMP));
+                        0x00000000, 0x10000000, Shader.TileMode.CLAMP));
                 c.drawRect(r.left, r.bottom - shH, r.right, r.bottom, shadow);
             }
             c.restore();
