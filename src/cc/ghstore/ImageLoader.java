@@ -8,7 +8,11 @@ import android.util.LruCache;
 import android.widget.ImageView;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.security.MessageDigest;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.concurrent.ExecutorService;
@@ -22,7 +26,7 @@ public class ImageLoader {
             return b.getByteCount();
         }
     };
-    static final ExecutorService POOL = Executors.newFixedThreadPool(3);
+    static final ExecutorService POOL = Executors.newFixedThreadPool(4);
     static final Handler UI = new Handler(Looper.getMainLooper());
 
     public static void load(final ImageView iv, final String url, final int reqW, final int reqH) {
@@ -44,7 +48,7 @@ public class ImageLoader {
         }
         POOL.execute(new Runnable() {
             public void run() {
-                final Bitmap bm = fetch(url, reqW, reqH);
+                final Bitmap bm = fetchCached(iv.getContext(), url, reqW, reqH);
                 if (bm != null) CACHE.put(url, bm);
                 UI.post(new Runnable() {
                     public void run() {
@@ -54,6 +58,41 @@ public class ImageLoader {
                 });
             }
         });
+    }
+
+    static String cacheName(String url, int reqW, int reqH) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-1");
+            byte[] d = md.digest(url.getBytes("UTF-8"));
+            StringBuilder sb = new StringBuilder();
+            for (byte b : d) sb.append(String.format("%02x", b & 0xff));
+            return sb.toString() + "_" + reqW + "x" + reqH + ".img";
+        } catch (Exception e) {
+            return Integer.toHexString(url.hashCode()) + "_" + reqW + "x" + reqH + ".img";
+        }
+    }
+
+    static Bitmap fetchCached(android.content.Context ctx, String url, int reqW, int reqH) {
+        File dir = new File(ctx.getCacheDir(), "imgcache");
+        File f = new File(dir, cacheName(url, reqW, reqH));
+        try {
+            if (f.exists() && f.length() > 0) {
+                Bitmap bm = BitmapFactory.decodeFile(f.getAbsolutePath());
+                if (bm != null) return bm;
+            }
+        } catch (Exception ignore) {
+        }
+        Bitmap bm = fetch(url, reqW, reqH);
+        if (bm != null) {
+            try {
+                if (!dir.exists()) dir.mkdirs();
+                FileOutputStream out = new FileOutputStream(f);
+                bm.compress(Bitmap.CompressFormat.PNG, 90, out);
+                out.close();
+            } catch (Exception ignore) {
+            }
+        }
+        return bm;
     }
 
     public static Bitmap fetch(String url, int reqW, int reqH) {
@@ -88,8 +127,32 @@ public class ImageLoader {
                 if (!out.contains(u)) out.add(u);
                 return out;
             }
-            if (u.contains("github.com/") || u.contains("githubusercontent.com/")) {
+            if (u.contains("avatars.githubusercontent.com/")) {
+                // 头像：gh-proxy 优先，其次直连/小尺寸代理
+                String p = "https://gh-proxy.com/" + u;
+                if (!out.contains(p)) out.add(p);
+                if (!out.contains(u)) out.add(u);
+                try {
+                    String w = "https://wsrv.nl/?url=" + java.net.URLEncoder.encode(u, "UTF-8")
+                            + "&w=96&h=96&fit=cover";
+                    if (!out.contains(w)) out.add(w);
+                } catch (Exception ignore) {
+                }
                 for (int i = 1; i < Net.DL_PREFIX.length; i++) {
+                    String m = Net.accel(u, i);
+                    if (m != null && !out.contains(m)) out.add(m);
+                }
+                return out;
+            }
+            if (u.contains("github.com/") || u.contains("githubusercontent.com/")) {
+                if (u.startsWith("https://github.com/")) {
+                    if (!out.contains(u)) out.add(u); // github.com/owner.png 直连通常较快
+                }
+                for (int i = 2; i < Net.DL_PREFIX.length; i++) {
+                    String m = Net.accel(u, i);
+                    if (m != null && !out.contains(m)) out.add(m);
+                }
+                for (int i = 1; i < 2 && i < Net.DL_PREFIX.length; i++) {
                     String m = Net.accel(u, i);
                     if (m != null && !out.contains(m)) out.add(m);
                 }

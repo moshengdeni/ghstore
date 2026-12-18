@@ -14,6 +14,7 @@ import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.ImageView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -245,6 +246,16 @@ public class FavoritesActivity extends Activity implements Dock.Host {
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
+        String owner = full.contains("/") ? full.substring(0, full.indexOf('/')) : "";
+        String avUrl = owner.isEmpty() ? "" : "https://github.com/" + owner + ".png?size=96";
+        ImageView avatar = new ImageView(this);
+        avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        avatar.setBackground(Glass.make(this, CARD, LINE, 8, false));
+        avatar.setClipToOutline(true);
+        ImageLoader.load(avatar, avUrl, dp(Design.SIZE_32), dp(Design.SIZE_32));
+        LinearLayout.LayoutParams avlp = new LinearLayout.LayoutParams(dp(Design.SIZE_32), dp(Design.SIZE_32));
+        avlp.rightMargin = dp(Design.SPACE_8);
+        head.addView(avatar, avlp);
         String shortName = full.contains("/") ? full.substring(full.indexOf('/') + 1) : full;
         TextView title = tv(shortName, 15, TXT, true);
         title.setSingleLine(true);

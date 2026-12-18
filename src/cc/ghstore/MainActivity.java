@@ -290,7 +290,7 @@ public class MainActivity extends Activity implements Dock.Host {
         searchRow.setPadding(dp(16), dp(14), dp(16), dp(4));
 
         search = new EditText(this);
-        search.setHint("搜索项目名、简介、主题或 README");
+        search.setHint("搜索项目名 / 作者，或粘贴 GitHub 链接");
         search.setHintTextColor(SUB);
         search.setTextColor(TXT);
         search.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
@@ -584,7 +584,7 @@ public class MainActivity extends Activity implements Dock.Host {
                             else if (ln.endsWith(".zip")) kind = 2;
                             a.kind = kind;
                             c.curAsset = a;
-                            c.dlBtn.setText(kind == 2 ? "解压" : (kind == 1 ? "安装" : "打开"));
+                            showDoneActions(c, r.title, f);
                             if (c.status != null) {
                                 c.status.setVisibility(View.VISIBLE);
                                 c.status.setTextColor(OK);
@@ -1086,7 +1086,8 @@ public class MainActivity extends Activity implements Dock.Host {
     class RepoCard {
         String full;
         LinearLayout box, wrap;
-        TextView title, desc, status, dlBtn, star;
+        TextView title, desc, status, dlBtn, actionBtn, star;
+        File doneFile;
         Gh.Asset curAsset;
         String curVersion;
         int curChannel, curTry;
@@ -1112,6 +1113,19 @@ public class MainActivity extends Activity implements Dock.Host {
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
 
+        String avUrl = r.avatar;
+        if (avUrl == null || avUrl.isEmpty()) {
+            String ow = r.full.contains("/") ? r.full.substring(0, r.full.indexOf('/')) : "";
+            if (!ow.isEmpty()) avUrl = "https://github.com/" + ow + ".png?size=96";
+        }
+        ImageView avatar = new ImageView(this);
+        avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        avatar.setBackground(Glass.make(this, CARD, LINE, 8, false));
+        avatar.setClipToOutline(true);
+        ImageLoader.load(avatar, avUrl, dp(Design.SIZE_32), dp(Design.SIZE_32));
+        LinearLayout.LayoutParams avlp = new LinearLayout.LayoutParams(dp(Design.SIZE_32), dp(Design.SIZE_32));
+        avlp.rightMargin = dp(Design.SPACE_8);
+        head.addView(avatar, avlp);
         String shortName = r.full.contains("/") ? r.full.substring(r.full.indexOf('/') + 1) : r.full;
         String label = rankNo > 0 ? (rankNo + ". " + shortName) : shortName;
         c.title = tv(label, 15, TXT, true);
@@ -1144,12 +1158,37 @@ public class MainActivity extends Activity implements Dock.Host {
 
         c.dlBtn = tv("↓  下载", 14, ACC, true);
         c.dlBtn.setGravity(Gravity.CENTER);
+        c.dlBtn.setSingleLine(true);
         c.dlBtn.setPadding(dp(10), dp(11), dp(10), dp(11));
         c.dlBtn.setBackground(round(Glass.wash(ACC), 0, 16));
+        c.actionBtn = tv("安装", 14, ONACC, true);
+        c.actionBtn.setGravity(Gravity.CENTER);
+        c.actionBtn.setSingleLine(true);
+        c.actionBtn.setPadding(dp(10), dp(11), dp(10), dp(11));
+        c.actionBtn.setBackground(round(ACC, 0, 16));
+        c.actionBtn.setVisibility(View.GONE);
+        LinearLayout btnRow = new LinearLayout(this);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        btnRow.addView(c.dlBtn, dlp);
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        alp.leftMargin = dp(8);
+        btnRow.addView(c.actionBtn, alp);
+        LinearLayout.LayoutParams brp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        dlp.topMargin = dp(11);
-        c.box.addView(c.dlBtn, dlp);
+        brp.topMargin = dp(11);
+        c.box.addView(btnRow, brp);
+        c.actionBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                if (c.doneFile == null || !c.doneFile.exists()) return;
+                String nm = c.doneFile.getName().toLowerCase();
+                if (nm.endsWith(".apk")) install(c.doneFile);
+                else startSaveFile(c.doneFile);
+            }
+        });
+        PressFx.attach(c.actionBtn);
 
         c.status = tv("", 11, SUB, false);
         c.status.setPadding(0, dp(7), 0, 0);
@@ -1247,15 +1286,6 @@ public class MainActivity extends Activity implements Dock.Host {
             }
             return;
         }
-        if (c.curAsset != null) {
-            File f = Prefs.apkFile(this, c.curAsset.name);
-            if (f.exists() && f.length() > 0) {
-                if (c.curAsset.isZip()) openZip(c, f);
-                else if (c.curAsset.isApk()) install(f);
-                else FileOpen.openOrShare(this, f);
-                return;
-            }
-        }
         Downloader.pick(this, c.full, new Downloader.OnPick() {
             public void onPick(Gh.Asset a, String version) {
                 startDownloadFlow(c, a, version);
@@ -1267,6 +1297,7 @@ public class MainActivity extends Activity implements Dock.Host {
         c.curAsset = a;
         c.curVersion = version;
         c.curTry = 0;
+        if (c.actionBtn != null) c.actionBtn.setVisibility(View.GONE);
         c.status.setVisibility(View.VISIBLE);
         c.status.setTextColor(SUB);
         c.status.setText("检测最快通道…");
@@ -1290,6 +1321,60 @@ public class MainActivity extends Activity implements Dock.Host {
                 c.dlBtn.setText("↓  下载");
             }
         });
+    }
+
+    void showDoneActions(final RepoCard c, String name, File f) {
+        if (c.actionBtn == null || f == null || !f.exists()) return;
+        c.doneFile = f;
+        boolean apk = name != null && name.toLowerCase().endsWith(".apk");
+        c.actionBtn.setText(apk ? "安装" : "保存");
+        c.actionBtn.setVisibility(View.VISIBLE);
+        c.dlBtn.setText("↓  下载");
+    }
+
+    File pendingSaveFile;
+
+    void startSaveFile(File f) {
+        try {
+            Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType(FileOpen.mime(f));
+            i.putExtra(Intent.EXTRA_TITLE, f.getName());
+            pendingSaveFile = f;
+            startActivityForResult(i, 7791);
+        } catch (Exception e) {
+            toast("打开保存位置失败：" + e.getMessage());
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req != 7791) return;
+        File src = pendingSaveFile;
+        pendingSaveFile = null;
+        if (res != RESULT_OK || data == null || data.getData() == null) return;
+        if (src == null || !src.exists()) {
+            toast("源文件不存在");
+            return;
+        }
+        java.io.FileInputStream in = null;
+        java.io.OutputStream os = null;
+        try {
+            os = getContentResolver().openOutputStream(data.getData());
+            if (os == null) throw new Exception("目标位置不可写入");
+            in = new java.io.FileInputStream(src);
+            byte[] buf = new byte[16384];
+            int n;
+            while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
+            os.flush();
+            toast("已保存：" + src.getName());
+        } catch (Exception e) {
+            toast("保存失败：" + e.getMessage());
+        } finally {
+            try { if (in != null) in.close(); } catch (Exception ignore) {}
+            try { if (os != null) os.close(); } catch (Exception ignore) {}
+        }
     }
 
     void openZip(RepoCard c, File zip) {
@@ -1363,15 +1448,14 @@ public class MainActivity extends Activity implements Dock.Host {
                                 activeAsset.remove(id);
                                 activeTry.remove(id);
                                 activeChan.remove(id);
-                                boolean z = c.curAsset != null && c.curAsset.isZip();
                                 boolean apk = c.curAsset != null && c.curAsset.isApk();
-                                c.dlBtn.setText(z ? "解压" : (apk ? "安装" : "打开"));
+                                File doneF = Prefs.apkFile(MainActivity.this, assetName);
+                                showDoneActions(c, assetName, doneF);
                                 c.status.setTextColor(OK);
-                                c.status.setText("已下载 " + assetName + (z ? "  点「解压」" : (apk ? "  点「安装」" : "  点「打开」")));
+                                c.status.setText("已下载 " + assetName);
                                 toast("下载完成：" + assetName);
-                                if (apk && Prefs.autoInstall(MainActivity.this) && c.curAsset != null) {
-                                    File f = Prefs.apkFile(MainActivity.this, c.curAsset.name);
-                                    if (f.exists()) install(f);
+                                if (apk && Prefs.autoInstall(MainActivity.this) && doneF.exists()) {
+                                    install(doneF);
                                 }
                             } else if (st == DownloadManager.STATUS_FAILED) {
                                 int att = activeTry.containsKey(id) ? activeTry.get(id) : 0;
@@ -1498,13 +1582,13 @@ public class MainActivity extends Activity implements Dock.Host {
     // --------------------------------------------------------- 搜索
 
     void doSearch() {
-        final String q = search.getText().toString().trim();
-        if (q.isEmpty()) {
-            toast("输入仓库或项目名称");
+        String raw = search.getText().toString().trim();
+        if (raw.isEmpty()) {
+            toast("输入项目名、作者或 GitHub 链接");
             return;
         }
         hideIme();
-        if ("人数统计jjm".equals(q)) {
+        if ("人数统计jjm".equals(raw)) {
             search.setText("");
             Nav.enterForward = true;
             Nav.pendingEnterDir = 1;
@@ -1512,10 +1596,15 @@ public class MainActivity extends Activity implements Dock.Host {
             overridePendingTransition(0, 0);
             return;
         }
-        if ("测试更新弹窗jjm".equals(q)) {
+        if ("测试更新弹窗jjm".equals(raw)) {
             search.setText("");
             UpdateChecker.showTestDialog(this);
             return;
+        }
+        String q = GithubLink.normalize(raw);
+        if (!q.equals(raw)) {
+            search.setText(q);
+            search.setSelection(search.getText().length());
         }
         searchRaw = q;
         Prefs.addSearchHistory(this, q);

@@ -152,12 +152,18 @@ public class ApkVerifier {
     }
 
     public static Info cached(Context c, String repo, String tag) {
+        return cached(c, repo, tag, "");
+    }
+
+    public static Info cached(Context c, String repo, String tag, String digest) {
         try {
             SharedPreferences sp = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
             String raw = sp.getString("apkmeta_" + repo, null);
             if (raw == null) return null;
             JSONObject o = new JSONObject(raw);
             if (!tag.equals(o.optString("tag", ""))) return null;
+            if (digest != null && !digest.isEmpty()
+                    && !digest.equals(o.optString("digest", ""))) return null;
             Info in = new Info();
             in.pkg = o.optString("pkg", "");
             in.versionName = o.optString("ver", "");
@@ -170,10 +176,15 @@ public class ApkVerifier {
     }
 
     public static void cache(Context c, String repo, String tag, Info in) {
+        cache(c, repo, tag, "", in);
+    }
+
+    public static void cache(Context c, String repo, String tag, String digest, Info in) {
         if (in == null) return;
         try {
             JSONObject o = new JSONObject();
             o.put("tag", tag);
+            o.put("digest", digest == null ? "" : digest);
             o.put("pkg", in.pkg);
             o.put("ver", in.versionName);
             o.put("vc", in.versionCode);

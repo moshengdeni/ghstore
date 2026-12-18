@@ -18,6 +18,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.File;
 import java.util.Locale;
 
 /** 项目详情：作者、简介、统计、README、社区评论、收藏、AI 翻译实时用量。 */
@@ -34,7 +35,8 @@ public class DetailActivity extends Activity {
 
     LinearLayout content;
     View pageRoot;
-    TextView titleView, descView, readmeTitle, stateView, toggleView, favBtn, aiBar, nameView, dlBtn;
+    TextView titleView, descView, readmeTitle, stateView, toggleView, favBtn, aiBar, nameView, dlBtn, actionBtn;
+    File pendingSaveFile, pendingActionFile;
     MarkdownView readmeView;
     ScrollView scrollSv;
     final android.os.Handler dlUi = new android.os.Handler(android.os.Looper.getMainLooper());
@@ -302,9 +304,30 @@ public class DetailActivity extends Activity {
 
         // 项目名称（译名）直接显示在简介上方，同一张卡片
         String origName = repo.contains("/") ? repo.substring(repo.indexOf('/') + 1) : repo;
+        LinearLayout nameRow = new LinearLayout(this);
+        nameRow.setOrientation(LinearLayout.HORIZONTAL);
+        nameRow.setGravity(Gravity.CENTER_VERTICAL);
+        String avUrl = d.avatar;
+        if (avUrl == null || avUrl.isEmpty()) {
+            String ow = repo.contains("/") ? repo.substring(0, repo.indexOf('/')) : "";
+            if (!ow.isEmpty()) avUrl = "https://github.com/" + ow + ".png?size=96";
+        }
+        ImageView avatar = new ImageView(this);
+        avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        avatar.setBackground(Glass.make(this, CARD, LINE, 8, false));
+        avatar.setClipToOutline(true);
+        ImageLoader.load(avatar, avUrl, dp(Design.SIZE_40), dp(Design.SIZE_40));
+        LinearLayout.LayoutParams avlp = new LinearLayout.LayoutParams(dp(Design.SIZE_40), dp(Design.SIZE_40));
+        avlp.rightMargin = dp(Design.SPACE_8);
+        nameRow.addView(avatar, avlp);
         nameView = tv(zhName != null && !zhName.isEmpty() ? zhName : origName, 17, ACC, true);
-        nameView.setPadding(0, dp(10), 0, dp(2));
-        box.addView(nameView);
+        nameView.setPadding(0, 0, 0, 0);
+        nameRow.addView(nameView, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams nrlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        nrlp.topMargin = dp(Design.SPACE_8);
+        nrlp.bottomMargin = dp(Design.SPACE_4);
+        box.addView(nameRow, nrlp);
 
         descView = tv(d.desc.isEmpty() ? "（没有简介）" : d.desc, 13, TXT, false);
         descView.setPadding(0, dp(6), 0, 0);
@@ -345,10 +368,13 @@ public class DetailActivity extends Activity {
             tp.addView(hs);
         }
 
-        // 下载按钮
-        TextView dl = tv("↓  下载文件", 15, ONACC, true);
+        // 下载按钮 + 下载完成后的安装/保存按钮
+        LinearLayout dlRow = new LinearLayout(this);
+        dlRow.setOrientation(LinearLayout.HORIZONTAL);
+        TextView dl = tv("↓  下载", 15, ONACC, true);
         dlBtn = dl;
         dl.setGravity(Gravity.CENTER);
+        dl.setSingleLine(true);
         dl.setPadding(dp(12), dp(14), dp(12), dp(14));
         dl.setBackground(pill(ACC, 0));
         PressFx.attach(dl);
@@ -357,11 +383,36 @@ public class DetailActivity extends Activity {
                 onDownloadClick();
             }
         });
+        dlRow.addView(dl, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        actionBtn = tv("安装", 15, ONACC, true);
+        actionBtn.setGravity(Gravity.CENTER);
+        actionBtn.setSingleLine(true);
+        actionBtn.setPadding(dp(12), dp(14), dp(12), dp(14));
+        actionBtn.setBackground(pill(ACC, 0));
+        actionBtn.setVisibility(View.GONE);
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        alp.leftMargin = dp(8);
+        dlRow.addView(actionBtn, alp);
+        PressFx.attach(actionBtn);
+        actionBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                String t = actionBtn.getText().toString();
+                if (t.equals("安装")) {
+                    File f = pendingActionFile;
+                    if (f != null && f.exists()) UpdateChecker.installApk(DetailActivity.this, f);
+                } else {
+                    File f = pendingActionFile;
+                    if (f != null && f.exists()) startSaveFile(f);
+                }
+            }
+        });
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         dlp.topMargin = dp(2);
         dlp.bottomMargin = dp(10);
-        content.addView(dl, dlp);
+        content.addView(dlRow, dlp);
 
         // 收藏：单独一行，放在下载按钮下面
         boolean fav = Prefs.favHas(this, repo);
@@ -518,7 +569,7 @@ public class DetailActivity extends Activity {
             extPrep = false;
             if (dlBtn != null) {
                 dlBtn.setEnabled(true);
-                dlBtn.setText("↓  下载文件");
+                dlBtn.setText("↓  下载");
             }
             if (stateView != null) {
                 stateView.setTextColor(SUB);
@@ -530,6 +581,7 @@ public class DetailActivity extends Activity {
     }
 
     void pickVersion() {
+        if (actionBtn != null) actionBtn.setVisibility(View.GONE);
         Downloader.pick(this, repo, new Downloader.OnPick() {
             public void onPick(final Gh.Asset a, final String version) {
                 stateView.setText("检测最快通道…");
@@ -555,7 +607,7 @@ public class DetailActivity extends Activity {
                         startingDl = false;
                         if (dlBtn != null) {
                             dlBtn.setEnabled(true);
-                            dlBtn.setText("↓  下载文件");
+                            dlBtn.setText("↓  下载");
                         }
                         if ("已取消".equals(msg)) {
                             stateView.setText("已取消下载");
@@ -593,7 +645,7 @@ public class DetailActivity extends Activity {
                 if (extPrep) {
                     extPrep = false;
                     if (dlBtn != null && "准备中".equals(dlBtn.getText().toString())) {
-                        dlBtn.setText("↓  下载文件");
+                        dlBtn.setText("↓  下载");
                     }
                 }
                 DlProgress.Row r = DlProgress.latestByRepo(DetailActivity.this).get(repo);
@@ -609,14 +661,24 @@ public class DetailActivity extends Activity {
                     boolean had = dlHadActive;
                     dlHadActive = false;
                     if (dlBtn != null && dlBtn.getText().toString().startsWith("下载中")) {
-                        dlBtn.setText("↓  下载文件");
+                        dlBtn.setText("↓  下载");
                     }
                     if (r != null && r.status == android.app.DownloadManager.STATUS_SUCCESSFUL) {
+                        File f = Prefs.apkFile(DetailActivity.this, r.title);
+                        if (f.exists() && f.length() > 0) {
+                            pendingActionFile = f;
+                            boolean apk = r.title != null && r.title.toLowerCase().endsWith(".apk");
+                            if (actionBtn != null) {
+                                actionBtn.setText(apk ? "安装" : "保存");
+                                actionBtn.setVisibility(View.VISIBLE);
+                            }
+                            if (dlBtn != null && !DlProgress.isPreparing(repo)) dlBtn.setText("↓  下载");
+                        }
                         if (stateView != null) {
                             String cur = stateView.getText() == null ? "" : stateView.getText().toString();
                             if (had || cur.isEmpty() || cur.startsWith("已下载") || cur.startsWith("已加入下载")) {
                                 stateView.setTextColor(OK);
-                                stateView.setText("已下载：" + r.title + "（可在下载页安装/打开）");
+                                stateView.setText("已下载：" + r.title);
                             }
                         }
                     }
@@ -624,6 +686,46 @@ public class DetailActivity extends Activity {
                 dlUi.postDelayed(this, 800);
             }
         });
+    }
+
+    void startSaveFile(File f) {
+        try {
+            Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType(FileOpen.mime(f));
+            i.putExtra(Intent.EXTRA_TITLE, f.getName());
+            pendingSaveFile = f;
+            startActivityForResult(i, 7792);
+        } catch (Exception e) {
+            Toast.makeText(this, "打开保存位置失败：" + e.getMessage(), Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req != 7792) return;
+        File src = pendingSaveFile;
+        pendingSaveFile = null;
+        if (res != RESULT_OK || data == null || data.getData() == null) return;
+        if (src == null || !src.exists()) return;
+        java.io.FileInputStream in = null;
+        java.io.OutputStream os = null;
+        try {
+            os = getContentResolver().openOutputStream(data.getData());
+            if (os == null) throw new Exception("目标位置不可写入");
+            in = new java.io.FileInputStream(src);
+            byte[] buf = new byte[16384];
+            int n;
+            while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
+            os.flush();
+            Toast.makeText(this, "已保存：" + src.getName(), Toast.LENGTH_SHORT).show();
+        } catch (Exception e) {
+            Toast.makeText(this, "保存失败：" + e.getMessage(), Toast.LENGTH_SHORT).show();
+        } finally {
+            try { if (in != null) in.close(); } catch (Exception ignore) {}
+            try { if (os != null) os.close(); } catch (Exception ignore) {}
+        }
     }
 
     @Override

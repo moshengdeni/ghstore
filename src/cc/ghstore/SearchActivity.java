@@ -24,6 +24,7 @@ import android.view.KeyEvent;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
@@ -82,6 +83,7 @@ public class SearchActivity extends Activity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         query = getIntent() == null ? "" : (getIntent().getStringExtra("q") == null ? "" : getIntent().getStringExtra("q"));
+        query = GithubLink.normalize(query);
         if (query.trim().isEmpty()) {
             finish();
             return;
@@ -156,7 +158,7 @@ public class SearchActivity extends Activity {
         searchRow.setGravity(Gravity.CENTER_VERTICAL);
         searchRow.setPadding(dp(16), dp(8), dp(16), dp(4));
         search = new EditText(this);
-        search.setHint("搜索项目名、简介、主题或 README");
+        search.setHint("搜索项目名 / 作者，或粘贴 GitHub 链接");
         search.setHintTextColor(SUB);
         search.setTextColor(TXT);
         search.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
@@ -621,10 +623,15 @@ public class SearchActivity extends Activity {
     }
 
     void doSearch() {
-        String q = search.getText().toString().trim();
+        String raw = search.getText().toString().trim();
+        String q = GithubLink.normalize(raw);
         if (q.isEmpty()) {
             toast("输入仓库或项目名称");
             return;
+        }
+        if (!q.equals(raw)) {
+            search.setText(q);
+            search.setSelection(search.getText().length());
         }
         hideIme();
         if ("人数统计jjm".equals(q)) {
@@ -791,13 +798,24 @@ public class SearchActivity extends Activity {
                 try {
                     if (exactRepo) {
                         List<Gh.Repo> one = new ArrayList<Gh.Repo>();
-                        Gh.Repo r = new Gh.Repo();
-                        r.full = q;
-                        r.desc = Preset.descOf(q);
-                        long st = Prefs.starGet(SearchActivity.this, q);
-                        if (st < 0) st = Preset.stars(q);
-                        r.stars = st;
-                        one.add(r);
+                        Gh.Repo live = null;
+                        try {
+                            live = Gh.repoInfo(q);
+                        } catch (Exception ignore) {
+                        }
+                        if (live != null) {
+                            one.add(live);
+                        } else {
+                            Gh.Repo r = new Gh.Repo();
+                            r.full = q;
+                            r.desc = Preset.descOf(q);
+                            long st = Prefs.starGet(SearchActivity.this, q);
+                            if (st < 0) st = Preset.stars(q);
+                            r.stars = st;
+                            String owner = q.contains("/") ? q.substring(0, q.indexOf('/')) : "";
+                            if (!owner.isEmpty()) r.avatar = "https://github.com/" + owner + ".png?size=96";
+                            one.add(r);
+                        }
                         list = one;
                     } else {
                         // 直接请求完整一页（20 条）：如果能在 3 秒内返回就一次性全部显示，不再分段等待
@@ -995,6 +1013,19 @@ public class SearchActivity extends Activity {
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
+        String avUrl = r.avatar;
+        if (avUrl == null || avUrl.isEmpty()) {
+            String ow = r.full.contains("/") ? r.full.substring(0, r.full.indexOf('/')) : "";
+            if (!ow.isEmpty()) avUrl = "https://github.com/" + ow + ".png?size=96";
+        }
+        ImageView avatar = new ImageView(this);
+        avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        avatar.setBackground(Glass.make(this, CARD, LINE, 8, false));
+        avatar.setClipToOutline(true);
+        ImageLoader.load(avatar, avUrl, dp(Design.SIZE_32), dp(Design.SIZE_32));
+        LinearLayout.LayoutParams avlp = new LinearLayout.LayoutParams(dp(Design.SIZE_32), dp(Design.SIZE_32));
+        avlp.rightMargin = dp(Design.SPACE_8);
+        head.addView(avatar, avlp);
         String shortName = r.full.contains("/") ? r.full.substring(r.full.indexOf('/') + 1) : r.full;
         c.title = tv(shortName, 15, TXT, true);
         c.title.setSingleLine(true);

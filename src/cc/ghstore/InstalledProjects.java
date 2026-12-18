@@ -344,7 +344,26 @@ public class InstalledProjects {
     static void checkLatest(Context ctx, App a, String repo) {
         try {
             // 与 Komi 类似：取最近 Release 窗口，选最新一个稳定版且带 APK 的 Release
-            JSONArray rels = new JSONArray(Net.api("/repos/" + repo + "/releases?per_page=10"));
+            JSONArray rels;
+            try {
+                rels = new JSONArray(Net.api("/repos/" + repo + "/releases?per_page=10"));
+            } catch (Exception e1) {
+                // 仓库改名/转移后旧地址可能失效：尝试通过 /repos/{old} 跟随重定向拿到新 full_name
+                try {
+                    JSONObject ro = new JSONObject(Net.api("/repos/" + repo));
+                    String canonical = ro.optString("full_name", "");
+                    if (!canonical.isEmpty() && !canonical.equalsIgnoreCase(repo)) {
+                        bindRepo(ctx, a.pkg, canonical);
+                        a.repo = canonical;
+                        repo = canonical;
+                        rels = new JSONArray(Net.api("/repos/" + canonical + "/releases?per_page=10"));
+                    } else {
+                        throw e1;
+                    }
+                } catch (Exception e2) {
+                    throw e1;
+                }
+            }
             JSONObject chosen = null;
             JSONObject picked = null;
             for (int i = 0; i < rels.length(); i++) {
@@ -414,11 +433,26 @@ public class InstalledProjects {
             String iv = UpdateChecker.norm(a.installed);
             boolean tagNumeric = ln.length() > 0 && Character.isDigit(ln.charAt(0));
             boolean instNumeric = iv.length() > 0 && Character.isDigit(iv.charAt(0));
-            if (tagNumeric && instNumeric && UpdateChecker.cmp(ln, iv) <= 0) {
-                a.hasUpdate = false;
-                a.err = null;
-                a.verdict = "UP_TO_DATE";
-                return;
+            if (tagNumeric && instNumeric) {
+                int vc = UpdateChecker.cmp(ln, iv);
+                if (vc < 0) {
+                    a.hasUpdate = false;
+                    a.err = null;
+                    a.verdict = "UP_TO_DATE";
+                    return;
+                }
+                if (vc == 0) {
+                    // 同一 tag 可能是 nightly 重新发布：只有资产摘要变化时才需要重新解析 APK
+                    UpdateDb.Rec old = UpdateDb.get(ctx, a.pkg);
+                    if (old != null && tag.equals(old.latestTag)
+                            && (apkDigest == null ? "" : apkDigest).equals(old.latestDigest)
+                            && "UP_TO_DATE".equals(old.verdict)) {
+                        a.hasUpdate = false;
+                        a.err = null;
+                        a.verdict = "UP_TO_DATE";
+                        return;
+                    }
+                }
             }
 
             // 获取已安装应用的包名 / 签名 / versionCode
@@ -439,7 +473,7 @@ public class InstalledProjects {
             a.installedVCode = inst.versionCode;
 
             // 解析最新 Release 的 APK 信息（按 tag 缓存，避免重复下载）
-            ApkVerifier.Info rem = ApkVerifier.cached(ctx, repo, tag);
+            ApkVerifier.Info rem = ApkVerifier.cached(ctx, repo, tag, apkDigest);
             if (rem == null) {
                 File f = null;
                 try {
@@ -459,7 +493,7 @@ public class InstalledProjects {
                         rem = ApkVerifier.archive(ctx, f);
                     }
                     if (rem != null && rem.pkg != null && !rem.pkg.isEmpty()) {
-                        ApkVerifier.cache(ctx, repo, tag, rem);
+                        ApkVerifier.cache(ctx, repo, tag, apkDigest, rem);
                     }
                 } catch (Exception ignore) {
                 } finally {

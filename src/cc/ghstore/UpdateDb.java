@@ -235,6 +235,12 @@ public class UpdateDb extends SQLiteOpenHelper {
         }
     }
 
+    public static Rec get(Context c, String pkg) {
+        if (pkg == null) return null;
+        for (Rec r : all(c)) if (pkg.equals(r.pkg)) return r;
+        return null;
+    }
+
     public static List<Rec> all(Context c) {
         migratePrefs(c);
         List<Rec> out = new ArrayList<Rec>();

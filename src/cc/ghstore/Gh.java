@@ -64,6 +64,7 @@ public class Gh {
     public static class Repo {
         public String full;
         public String desc = "";
+        public String avatar = "";
         public long stars = -1;
         public String language = "";
         public String pushedAt = "";
@@ -93,6 +94,7 @@ public class Gh {
     public static class Detail {
         public String full;
         public String author = "";
+        public String avatar = "";
         public String desc = "";
         public String homepage = "";
         public String language = "";
@@ -326,6 +328,7 @@ public class Gh {
             if ("null".equals(d.language)) d.language = "";
             JSONObject owner = o.optJSONObject("owner");
             d.author = owner != null ? owner.optString("login", "") : "";
+            d.avatar = smallAvatar(owner != null ? owner.optString("avatar_url", "") : "");
             if (d.author.isEmpty() && full.contains("/")) {
                 d.author = full.substring(0, full.indexOf('/'));
             }
@@ -1012,29 +1015,58 @@ public class Gh {
         List<Repo> out = new ArrayList<Repo>();
         if (items == null) return out;
         for (int i = 0; i < items.length(); i++) {
-            JSONObject o = items.getJSONObject(i);
-            String full = o.optString("full_name", "");
-            if (full.isEmpty()) continue;
-            Repo r = new Repo();
-            r.full = full;
-            r.desc = o.optString("description", "");
-            if ("null".equals(r.desc)) r.desc = "";
-            r.stars = o.optLong("stargazers_count", -1);
-            r.language = o.optString("language", "");
-            if ("null".equals(r.language)) r.language = "";
-            r.pushedAt = o.optString("pushed_at", "");
-            org.json.JSONArray tps = o.optJSONArray("topics");
-            if (tps != null) {
-                StringBuilder tsb = new StringBuilder();
-                for (int t = 0; t < tps.length(); t++) {
-                    if (tsb.length() > 0) tsb.append(' ');
-                    tsb.append(tps.optString(t, ""));
-                }
-                r.topics = tsb.toString();
-            }
-            out.add(r);
+            Repo r = repoFromJson(items.getJSONObject(i));
+            if (r != null) out.add(r);
         }
         return out;
+    }
+
+    static String smallAvatar(String av) {
+        if (av == null) return "";
+        av = av.trim();
+        if (av.contains("avatars.githubusercontent.com") && !av.matches(".*[?&]s=\\d+.*")) {
+            av += (av.contains("?") ? "&" : "?") + "s=96";
+        }
+        return av;
+    }
+
+    static Repo repoFromJson(JSONObject o) {
+        if (o == null) return null;
+        String full = o.optString("full_name", "");
+        if (full.isEmpty()) return null;
+        Repo r = new Repo();
+        r.full = full;
+        r.desc = o.optString("description", "");
+        if ("null".equals(r.desc)) r.desc = "";
+        r.stars = o.optLong("stargazers_count", -1);
+        r.language = o.optString("language", "");
+        if ("null".equals(r.language)) r.language = "";
+        r.pushedAt = o.optString("pushed_at", "");
+        JSONObject owner = o.optJSONObject("owner");
+        r.avatar = smallAvatar(owner != null ? owner.optString("avatar_url", "") : "");
+        if (r.avatar.isEmpty()) {
+            String ow = full.contains("/") ? full.substring(0, full.indexOf('/')) : "";
+            if (!ow.isEmpty()) r.avatar = "https://github.com/" + ow + ".png?size=96";
+        }
+        JSONArray tps = o.optJSONArray("topics");
+        if (tps != null) {
+            StringBuilder tsb = new StringBuilder();
+            for (int t = 0; t < tps.length(); t++) {
+                if (tsb.length() > 0) tsb.append(' ');
+                tsb.append(tps.optString(t, ""));
+            }
+            r.topics = tsb.toString();
+        }
+        return r;
+    }
+
+    /** 通过 owner/repo 直接查询仓库信息（用于 GitHub 链接搜索）。 */
+    public static Repo repoInfo(String full) throws Exception {
+        String body = Net.api("/repos/" + full);
+        Repo r = repoFromJson(new JSONObject(body));
+        if (r == null) throw new java.io.IOException("仓库无法解析");
+        if (r.full == null || r.full.isEmpty()) r.full = full;
+        return r;
     }
 
     public static java.util.Map<String, Long> starsOf(Context c, List<String> fulls, boolean force)
