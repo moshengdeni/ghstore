@@ -108,6 +108,15 @@ public class Prefs {
         sp(c).edit().putBoolean("frosted", v).apply();
     }
 
+    /** 液态玻璃（外观下的独立开关，位于毛玻璃下方）。 */
+    public static boolean liquid(Context c) {
+        return sp(c).getBoolean("liquid_glass", false);
+    }
+
+    public static void setLiquid(Context c, boolean v) {
+        sp(c).edit().putBoolean("liquid_glass", v).apply();
+    }
+
     public static boolean glass(Context c) {
         return frosted(c);
     }
@@ -492,6 +501,57 @@ public class Prefs {
 
     public static String dlRepo(Context c, long id) {
         return sp(c).getString("d_repo_" + id, null);
+    }
+
+    // ---- 已安装应用包名 -> GitHub 仓库映射（用于更新检测） ----
+    public static void setPkgRepo(Context c, String pkg, String repo) {
+        if (pkg == null || pkg.isEmpty() || repo == null || repo.isEmpty()) return;
+        sp(c).edit().putString("pkgrepo_" + pkg, repo).apply();
+    }
+
+    public static java.util.Map<String, String> pkgRepos(Context c) {
+        java.util.Map<String, String> out = new java.util.LinkedHashMap<String, String>();
+        try {
+            for (java.util.Map.Entry<String, ?> e : sp(c).getAll().entrySet()) {
+                if (!e.getKey().startsWith("pkgrepo_")) continue;
+                Object v = e.getValue();
+                if (v instanceof String) out.put(e.getKey().substring(8), (String) v);
+            }
+        } catch (Exception ignore) {
+        }
+        return out;
+    }
+
+    // ---- 更新检测：跳过指定版本 / 单应用开关 ----
+    public static String skipTag(Context c, String pkg) {
+        return sp(c).getString("skiptag_" + pkg, "");
+    }
+    public static void setSkipTag(Context c, String pkg, String tag) {
+        sp(c).edit().putString("skiptag_" + pkg, tag == null ? "" : tag).apply();
+    }
+    public static boolean checkEnabled(Context c, String pkg) {
+        return sp(c).getBoolean("check_" + pkg, true);
+    }
+    public static void setCheckEnabled(Context c, String pkg, boolean on) {
+        sp(c).edit().putBoolean("check_" + pkg, on).apply();
+    }
+    public static boolean notifAsked(Context c) {
+        return sp(c).getBoolean("notif_asked", false);
+    }
+    public static void setNotifAsked(Context c, boolean v) {
+        sp(c).edit().putBoolean("notif_asked", v).apply();
+    }
+    public static boolean amoled(Context c) {
+        return sp(c).getBoolean("amoled_black", false);
+    }
+    public static void setAmoled(Context c, boolean v) {
+        sp(c).edit().putBoolean("amoled_black", v).apply();
+    }
+    public static boolean onboarded(Context c) {
+        return sp(c).getBoolean("onboarded", false);
+    }
+    public static void setOnboarded(Context c, boolean v) {
+        sp(c).edit().putBoolean("onboarded", v).apply();
     }
 
     // ---- 已下载文件：按 资产名 索引 ----

@@ -27,8 +27,8 @@ public class Palette {
         p.onAccent = contrast(p.accent);
         if (p.glass) {
             if (p.light) {
-                // 亮色毛玻璃：背景与亮色普通模式完全一致，只改卡片材质
-                p.bg = 0xFFF6F8FA;
+                // 亮色毛玻璃：背景与亮色普通模式完全一致，只改卡片材质（背景略深于白色卡片）
+                p.bg = 0xFFEDF1F6;
                 p.card = 0xCCFFFFFF;
                 p.line = 0xFFD8DEE6;
                 p.text = 0xFF1F2328;
@@ -54,7 +54,7 @@ public class Palette {
                 p.chip = 0xFF21262D;
             }
         } else if (p.light) {
-            p.bg = 0xFFF6F8FA;
+            p.bg = 0xFFEDF1F6;
             p.card = 0xFFFFFFFF;
             p.line = 0xFFD0D7DE;
             p.text = 0xFF1F2328;

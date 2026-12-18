@@ -33,6 +33,25 @@ public class Downloader {
         void onPick(Gh.Asset a, String version);
     }
 
+    static final java.util.concurrent.ConcurrentHashMap<String, Boolean> CANCEL_START =
+            new java.util.concurrent.ConcurrentHashMap<String, Boolean>();
+
+    /** 取消某仓库正在测速待入队或正在进行的下载。 */
+    public static void cancel(Context c, String repo) {
+        if (repo == null || repo.isEmpty()) return;
+        CANCEL_START.put(repo, Boolean.TRUE);
+        try {
+            DownloadManager dm = (DownloadManager) c.getSystemService(Context.DOWNLOAD_SERVICE);
+            if (dm != null) {
+                for (DlProgress.Row r : DlProgress.all(c)) {
+                    if (!r.active() || !repo.equals(r.repo)) continue;
+                    try { dm.remove(r.id); } catch (Exception ignore) {}
+                }
+            }
+        } catch (Exception ignore) {}
+        DlProgress.clearPreparing(repo);
+    }
+
     public interface StartCb {
         void onStart(long id, int channel);
 
@@ -86,6 +105,8 @@ public class Downloader {
     public static void start(final Activity act, final String repo, final String version,
                              final Gh.Asset a, final StartCb cb) {
         final Handler ui = new Handler(Looper.getMainLooper());
+        CANCEL_START.remove(repo);
+        DlProgress.setPreparing(repo);
         new Thread(new Runnable() {
             public void run() {
                 int ch = 0;
@@ -101,11 +122,29 @@ public class Downloader {
                 }
                 long id = -1;
                 String err = null;
+                if (CANCEL_START.remove(repo) != null) {
+                    DlProgress.clearPreparing(repo);
+                    final String ferr = "已取消";
+                    ui.post(new Runnable() {
+                        public void run() { cb.onErr(ferr); }
+                    });
+                    return;
+                }
                 try {
                     id = enqueue(act.getApplicationContext(), repo, version, a, ch);
+                    if (CANCEL_START.remove(repo) != null) {
+                        try {
+                            DownloadManager dm = (DownloadManager) act.getApplicationContext()
+                                    .getSystemService(Context.DOWNLOAD_SERVICE);
+                            if (dm != null && id > 0) dm.remove(id);
+                        } catch (Exception ignore) {}
+                        err = "已取消";
+                        id = -1;
+                    }
                 } catch (Exception e) {
                     err = e.getMessage() == null ? "下载失败" : e.getMessage();
                 }
+                DlProgress.clearPreparing(repo);
                 final int fch = ch;
                 final long fid = id;
                 final String ferr = err;

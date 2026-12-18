@@ -69,6 +69,54 @@ public class DlProgress {
         return m;
     }
 
+    /** repo -> 最新一条记录：进行中优先，其次成功优先，再按 id 取最新。 */
+    public static Map<String, Row> latestByRepo(Context ctx) {
+        Map<String, Row> m = new HashMap<String, Row>();
+        for (Row r : all(ctx)) {
+            if (r.repo == null || r.repo.isEmpty()) continue;
+            Row prev = m.get(r.repo);
+            if (prev == null) {
+                m.put(r.repo, r);
+                continue;
+            }
+            boolean ra = r.active(), pa = prev.active();
+            if (ra && !pa) {
+                m.put(r.repo, r);
+            } else if (ra && pa) {
+                if (r.status == DownloadManager.STATUS_RUNNING) m.put(r.repo, r);
+            } else if (!ra && !pa) {
+                boolean rs = r.status == DownloadManager.STATUS_SUCCESSFUL;
+                boolean ps = prev.status == DownloadManager.STATUS_SUCCESSFUL;
+                if (rs && !ps) m.put(r.repo, r);
+                else if (rs == ps && r.id > prev.id) m.put(r.repo, r);
+            }
+        }
+        return m;
+    }
+
+    // 正在测速选通道的仓库（内存态，最多保留 20 秒，跨页面共享）
+    static final java.util.concurrent.ConcurrentHashMap<String, Long> PREP =
+            new java.util.concurrent.ConcurrentHashMap<String, Long>();
+
+    public static void setPreparing(String repo) {
+        if (repo != null && !repo.isEmpty()) PREP.put(repo, System.currentTimeMillis());
+    }
+
+    public static void clearPreparing(String repo) {
+        if (repo != null) PREP.remove(repo);
+    }
+
+    public static boolean isPreparing(String repo) {
+        if (repo == null) return false;
+        Long t = PREP.get(repo);
+        if (t == null) return false;
+        if (System.currentTimeMillis() - t > 20000L) {
+            PREP.remove(repo);
+            return false;
+        }
+        return true;
+    }
+
     public static Row latestSuccessful(Context ctx, String repo) {
         Row pick = null;
         for (Row r : all(ctx)) {

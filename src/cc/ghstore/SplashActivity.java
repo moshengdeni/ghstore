@@ -15,7 +15,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-/** 开屏动画：Logo 弹出 → 停留 → 渐隐，总时长约 3 秒；可在“我的”页关闭。 */
+/** 开屏动画：Logo 弹出 → 停留 → 渐隐，总时长约 2 秒；可在“我的”页关闭。 */
 public class SplashActivity extends Activity {
     boolean going = false;
     final Handler ui = new Handler(Looper.getMainLooper());
@@ -89,10 +89,10 @@ public class SplashActivity extends Activity {
                 .setDuration(420).setInterpolator(new DecelerateInterpolator()).start();
         sub.setAlpha(1f);
 
-        // 停留后整体渐隐，渐隐结束进入主页（总时长约 3 秒）
+        // 停留后整体渐隐，渐隐结束进入主页（总时长约 2 秒）
         ui.postDelayed(new Runnable() {
             public void run() {
-                root.animate().alpha(0f).setDuration(650)
+                root.animate().alpha(0f).setDuration(500)
                         .setInterpolator(new DecelerateInterpolator())
                         .withEndAction(new Runnable() {
                             public void run() {
@@ -100,20 +100,20 @@ public class SplashActivity extends Activity {
                             }
                         }).start();
             }
-        }, 2350);
-        // 兜底：动画未正常结束时也在 3.3 秒内进入主页
+        }, 1500);
+        // 兜底：动画未正常结束时也在 2.2 秒内进入主页
         ui.postDelayed(new Runnable() {
             public void run() {
                 goMain();
             }
-        }, 3300);
+        }, 2200);
     }
 
     void goMain() {
         if (going || isFinishing()) return;
         going = true;
         ui.removeCallbacksAndMessages(null);
-        Intent i = new Intent(this, MainActivity.class);
+        Intent i = new Intent(this, Prefs.onboarded(this) ? MainActivity.class : OnboardingActivity.class);
         i.putExtra("intro", true);
         startActivity(i);
         overridePendingTransition(0, 0);

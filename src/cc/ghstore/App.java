@@ -10,6 +10,7 @@ public class App extends Application {
     public void onCreate() {
         super.onCreate();
         ThemeSync.init(this);
+        UpdateScheduler.schedule(this);
         registerActivityLifecycleCallbacks(new ActivityLifecycleCallbacks() {
             public void onActivityCreated(Activity a, Bundle b) {
                 ThemeSync.add(a);

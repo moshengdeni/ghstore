@@ -49,6 +49,8 @@ public class DownloadActivity extends Activity implements Dock.Host {
     final Set<Long> autoInstalled = new HashSet<Long>();
     final Map<Long, long[]> speedHist = new HashMap<Long, long[]>();
     TextView autoChk, chanInfo;
+    static final int REQ_SAVE = 7788;
+    File pendingSaveFile;
 
     static class Item {
         long id = -1;
@@ -92,9 +94,10 @@ public class DownloadActivity extends Activity implements Dock.Host {
         int d = Nav.pendingEnterDir;
         if (d == 0 || root == null) return;
         Nav.pendingEnterDir = 0;
-        float w = getResources().getDisplayMetrics().widthPixels;
-        root.setTranslationX(d * w);
-        root.animate().translationX(0).setDuration(200).start();
+        root.setTranslationX(dp(24) * d);
+        root.setAlpha(0.94f);
+        root.animate().translationX(0f).alpha(1f).setDuration(220)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
     }
 
     String chanLabel() {
@@ -273,7 +276,7 @@ public class DownloadActivity extends Activity implements Dock.Host {
         sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
         listBox = new LinearLayout(this);
         listBox.setOrientation(LinearLayout.VERTICAL);
-        listBox.setPadding(dp(14), dp(4), dp(14), dp(104));
+        listBox.setPadding(dp(16), dp(4), dp(16), dp(104));
         sv.addView(listBox, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         FrameLayout contentWrap = new FrameLayout(this);
@@ -545,11 +548,11 @@ public class DownloadActivity extends Activity implements Dock.Host {
     void addRow(final Item it) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(14), dp(12), dp(14), dp(12));
+        card.setPadding(dp(16), dp(12), dp(16), dp(12));
         card.setBackground(round(CARD, LINE, 18));
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        clp.bottomMargin = dp(9);
+        clp.bottomMargin = dp(12);
         listBox.addView(card, clp);
 
         LinearLayout head = new LinearLayout(this);
@@ -581,12 +584,27 @@ public class DownloadActivity extends Activity implements Dock.Host {
         else if (apk) label = "安装";
         else label = "打开";
 
-        TextView act = tv(label, 12, label.equals("取消") ? SUB : ONACC,
+        TextView act = tv(label, 12, (label.equals("取消") || label.equals("打开")) ? SUB : ACC,
                 !label.equals("取消") && !label.equals("打开"));
         act.setPadding(dp(14), dp(8), dp(14), dp(8));
         act.setBackground(round(active || label.equals("打开") ? 0x00000000
-                : (failedRow ? 0xFF30363D : ACC), (active || label.equals("打开")) ? LINE : 0, 11));
+                : Glass.wash(ACC), (active || label.equals("打开")) ? LINE : 0, 11));
         head.addView(act);
+        if (!active && it.file != null && it.file.exists() && it.file.length() > 0) {
+            TextView saveBtn = tv("保存", 12, SUB, false);
+            saveBtn.setPadding(dp(12), dp(8), dp(12), dp(8));
+            saveBtn.setBackground(round(0x00000000, LINE, 11));
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            slp.leftMargin = dp(6);
+            head.addView(saveBtn, slp);
+            PressFx.attach(saveBtn);
+            saveBtn.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    saveToDownloads(it);
+                }
+            });
+        }
         if (!active) {
             TextView delBtn = tv("删除", 12, SUB, false);
             delBtn.setPadding(dp(12), dp(8), dp(12), dp(8));
@@ -646,12 +664,6 @@ public class DownloadActivity extends Activity implements Dock.Host {
             card.addView(f);
         }
 
-        card.setOnLongClickListener(new View.OnLongClickListener() {
-            public boolean onLongClick(View v) {
-                delete(it);
-                return true;
-            }
-        });
         final File target = innerApk != null ? innerApk : it.file;
         // 点击卡片：进入对应项目详情（没有仓库信息时才退回原来的“打开/安装文件”行为）
         card.setOnClickListener(new View.OnClickListener() {
@@ -838,6 +850,53 @@ public class DownloadActivity extends Activity implements Dock.Host {
             reload();
         } catch (Exception e) {
             toast("重试失败：" + e.getMessage());
+        }
+    }
+
+    void saveToDownloads(final Item it) {
+        if (it == null || it.file == null || !it.file.exists() || it.file.length() == 0) {
+            toast("文件还没下载完成");
+            return;
+        }
+        try {
+            Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType(FileOpen.mime(it.file));
+            i.putExtra(Intent.EXTRA_TITLE, it.file.getName());
+            pendingSaveFile = it.file;
+            startActivityForResult(i, REQ_SAVE);
+        } catch (Exception e) {
+            toast("无法打开保存位置选择器：" + e.getMessage());
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req != REQ_SAVE) return;
+        File src = pendingSaveFile;
+        pendingSaveFile = null;
+        if (res != RESULT_OK || data == null || data.getData() == null) return;
+        if (src == null || !src.exists()) {
+            toast("源文件不存在");
+            return;
+        }
+        java.io.FileInputStream in = null;
+        java.io.OutputStream os = null;
+        try {
+            os = getContentResolver().openOutputStream(data.getData());
+            if (os == null) throw new Exception("无法写入目标位置");
+            in = new java.io.FileInputStream(src);
+            byte[] buf = new byte[16384];
+            int n;
+            while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
+            os.flush();
+            toast("已保存：" + src.getName());
+        } catch (Exception e) {
+            toast("保存失败：" + e.getMessage());
+        } finally {
+            try { if (in != null) in.close(); } catch (Exception ignore) {}
+            try { if (os != null) os.close(); } catch (Exception ignore) {}
         }
     }
 

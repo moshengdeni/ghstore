@@ -1,5 +1,6 @@
 package cc.ghstore;
 
+import android.animation.ObjectAnimator;
 import android.app.Activity;
 import android.content.Intent;
 import android.graphics.Typeface;
@@ -25,7 +26,8 @@ public class LoginActivity extends Activity {
     final Handler ui = new Handler(Looper.getMainLooper());
     boolean busy = false;
     EditText tokenInput;
-    TextView loginBtn;
+    FrameLayout tokenWrap;
+    TextView tokenLabel, tokenErr, loginBtn;
     LinearLayout root;
 
     @Override
@@ -181,18 +183,67 @@ public class LoginActivity extends Activity {
             manual.setPadding(0, dp(2), 0, dp(6));
             card.addView(manual);
 
+            tokenWrap = new FrameLayout(this);
             tokenInput = new EditText(this);
-            tokenInput.setHint("粘贴 Token");
-            tokenInput.setHintTextColor(DIM);
             tokenInput.setTextColor(TXT);
             tokenInput.setTextSize(13);
             tokenInput.setSingleLine(true);
             tokenInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-            tokenInput.setPadding(dp(12), dp(11), dp(12), dp(11));
+            tokenInput.setPadding(dp(12), dp(18), dp(12), dp(8));
             tokenInput.setBackground(Glass.make(this, BG, LINE, 12, false));
+            FrameLayout.LayoutParams tinLp = new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT, dp(50));
+            tinLp.gravity = Gravity.BOTTOM;
+            tokenWrap.addView(tokenInput, tinLp);
+            tokenLabel = tv("粘贴 Token", 12, DIM, false);
+            tokenLabel.setPadding(dp(4), 0, dp(4), 0);
+            FrameLayout.LayoutParams tlbLp = new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT);
+            tlbLp.leftMargin = dp(8);
+            tlbLp.topMargin = dp(22);
+            tokenWrap.addView(tokenLabel, tlbLp);
+            card.addView(tokenWrap, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(58)));
+            tokenErr = tv("", 12, ERR, false);
+            tokenErr.setAlpha(0f);
+            card.addView(tokenErr, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(20)));
             String old = Prefs.token(this);
             if (old.length() > 10) tokenInput.setText(old);
-            card.addView(tokenInput);
+            final boolean preFilled = old.length() > 10;
+            tokenInput.setOnFocusChangeListener(new View.OnFocusChangeListener() {
+                public void onFocusChange(View v, boolean hasFocus) {
+                    if (hasFocus) {
+                        tokenInput.setBackground(Glass.make(LoginActivity.this, BG, ACC, 12, false));
+                        tokenLabel.animate().translationY(-dp(20)).scaleX(0.86f).scaleY(0.86f)
+                                .setDuration(170).start();
+                        tokenLabel.setTextColor(ACC);
+                    } else if (tokenInput.getText().length() == 0) {
+                        tokenInput.setBackground(Glass.make(LoginActivity.this, BG, LINE, 12, false));
+                        tokenLabel.animate().translationY(0).scaleX(1f).scaleY(1f).setDuration(170).start();
+                        tokenLabel.setTextColor(DIM);
+                    }
+                }
+            });
+            tokenInput.addTextChangedListener(new android.text.TextWatcher() {
+                public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+                public void onTextChanged(CharSequence s, int a, int b, int c) {}
+                public void afterTextChanged(android.text.Editable s) {
+                    if (s.length() > 0 && !tokenInput.hasFocus()) {
+                        tokenLabel.animate().translationY(-dp(20)).scaleX(0.86f).scaleY(0.86f)
+                                .setDuration(170).start();
+                    }
+                    if (tokenErr != null && tokenErr.getAlpha() > 0f && s.length() > 0) {
+                        tokenErr.animate().alpha(0f).setDuration(140).start();
+                        tokenInput.setBackground(Glass.make(LoginActivity.this, BG, LINE, 12, false));
+                        tokenLabel.setTextColor(tokenInput.hasFocus() ? ACC : DIM);
+                    }
+                }
+            });
+            if (preFilled) {
+                tokenLabel.setTranslationY(-dp(20));
+                tokenLabel.setScaleX(0.86f); tokenLabel.setScaleY(0.86f);
+            }
 
             loginBtn = tv("手动登录", 13, SUB, true);
             loginBtn.setGravity(Gravity.CENTER);
@@ -256,6 +307,18 @@ public class LoginActivity extends Activity {
         final String tok = tokenInput.getText().toString().trim();
         if (tok.length() < 15) {
             toast("请粘贴完整的 GitHub Token");
+            if (tokenWrap != null) {
+                tokenInput.setBackground(Glass.make(LoginActivity.this, BG, ERR, 12, false));
+                if (tokenLabel != null) tokenLabel.setTextColor(ERR);
+                if (tokenErr != null) {
+                    tokenErr.setText("请粘贴完整的 GitHub Token");
+                    tokenErr.setAlpha(0f);
+                    tokenErr.animate().alpha(1f).setDuration(180).start();
+                }
+                ObjectAnimator.ofFloat(tokenWrap, "translationX",
+                        0, -dp(10), dp(10), -dp(7), dp(7), -dp(3), 0)
+                        .setDuration(380).start();
+            }
             return;
         }
         busy = true;

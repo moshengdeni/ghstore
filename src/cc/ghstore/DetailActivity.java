@@ -34,9 +34,11 @@ public class DetailActivity extends Activity {
 
     LinearLayout content;
     View pageRoot;
-    TextView titleView, descView, readmeTitle, readmeView, stateView, toggleView, favBtn, aiBar, nameView, dlBtn;
+    TextView titleView, descView, readmeTitle, stateView, toggleView, favBtn, aiBar, nameView, dlBtn;
+    MarkdownView readmeView;
+    ScrollView scrollSv;
     final android.os.Handler dlUi = new android.os.Handler(android.os.Looper.getMainLooper());
-    boolean dlPolling = false, dlHadActive = false;
+    boolean dlPolling = false, dlHadActive = false, startingDl = false, extPrep = false;
     String zhName;
 
     @Override
@@ -175,6 +177,7 @@ public class DetailActivity extends Activity {
         root.addView(aiBar);
 
         ScrollView sv = new ScrollView(this);
+        scrollSv = sv;
         sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
@@ -218,7 +221,7 @@ public class DetailActivity extends Activity {
         box.setBackground(round(CARD, LINE));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = dp(10);
+        lp.bottomMargin = dp(Design.SPACE_12);
         content.addView(box, lp);
     }
 
@@ -248,12 +251,25 @@ public class DetailActivity extends Activity {
                             }
                             return;
                         }
-                        detail = d;
                         Prefs.starPut(DetailActivity.this, repo, d.stars);
-                        if (cached == null || !Gh.detailToJson(cached).equals(Gh.detailToJson(d))) {
+                        boolean sameText = cached != null
+                                && sameText(cached.desc, d.desc) && sameText(cached.readme, d.readme);
+                        detail = d;
+                        if (cached == null) {
                             buildContent(d);
                             translateAll();
+                        } else if (!Gh.detailToJson(cached).equals(Gh.detailToJson(d)) && !sameText) {
+                            // 仅当简介 / README 真正变化时才重建整页；重建后恢复原滚动位置，避免闪屏与回顶
+                            final int keepY = scrollSv != null ? scrollSv.getScrollY() : 0;
+                            buildContent(d);
+                            if (scrollSv != null) {
+                                scrollSv.post(new Runnable() {
+                                    public void run() { scrollSv.scrollTo(0, keepY); }
+                                });
+                            }
+                            translateAll();
                         }
+                        // 简介与 README 未变化时只更新内存中的 detail（星标/评论等），不重建页面，避免翻译后闪屏
                     }
                 });
             }
@@ -338,7 +354,7 @@ public class DetailActivity extends Activity {
         PressFx.attach(dl);
         dl.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
-                pickVersion();
+                onDownloadClick();
             }
         });
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
@@ -379,10 +395,9 @@ public class DetailActivity extends Activity {
         card(rb);
         readmeTitle = tv("README", 12, DIM, true);
         rb.addView(readmeTitle);
-        readmeView = tv(d.readme.isEmpty() ? "（没有 README）" : d.readme, 12, TXT, false);
+        readmeView = new MarkdownView(this);
         readmeView.setPadding(0, dp(8), 0, 0);
-        readmeView.setTextIsSelectable(true);
-        readmeView.setLineSpacing(dp(3), 1f);
+        readmeView.render(d.readme);
         rb.addView(readmeView);
 
         // 社区评论（来自 GitHub Issues）
@@ -450,17 +465,34 @@ public class DetailActivity extends Activity {
         return t;
     }
 
+    static boolean sameText(String a, String b) {
+        return a == null ? b == null : a.equals(b);
+    }
+
+    void setTextIfChanged(TextView v, String txt) {
+        if (v == null) return;
+        CharSequence cur = v.getText();
+        if (cur != null && cur.toString().equals(txt)) return;
+        v.setText(txt);
+    }
+
     void applyText() {
-        if (detail == null) return;
+        if (detail == null || descView == null) return;
         boolean hasZh = zhDesc != null && !zhDesc.isEmpty();
-        descView.setText(showZh && hasZh ? zhDesc : detail.desc);
+        setTextIfChanged(descView, showZh && hasZh ? zhDesc : detail.desc);
         boolean rz = zhReadme != null && !zhReadme.isEmpty();
-        readmeView.setText(showZh && rz ? zhReadme : detail.readme);
+        if (readmeView != null) {
+            String r = showZh && rz ? zhReadme : detail.readme;
+            if (readmeView.getTag() == null || !r.equals(readmeView.getTag())) {
+                readmeView.setTag(r);
+                readmeView.render(r);
+            }
+        }
         String origName = repo.contains("/") ? repo.substring(repo.indexOf('/') + 1) : repo;
         if (nameView != null) {
-            nameView.setText(showZh && zhName != null && !zhName.isEmpty() ? zhName : origName);
+            setTextIfChanged(nameView, showZh && zhName != null && !zhName.isEmpty() ? zhName : origName);
         }
-        toggleView.setText(showZh && (hasZh || rz) ? "原文" : "译文");
+        setTextIfChanged(toggleView, showZh && (hasZh || rz) ? "原文" : "译文");
     }
 
     void openComments(Gh.Comment cm) {
@@ -476,21 +508,62 @@ public class DetailActivity extends Activity {
         overridePendingTransition(R.anim.slide_in_right, R.anim.slide_out_left);
     }
 
+    void onDownloadClick() {
+        String t = dlBtn == null ? "" : dlBtn.getText().toString();
+        boolean preparing = startingDl || DlProgress.isPreparing(repo) || "准备中".equals(t);
+        boolean active = DlProgress.activeByRepo(this).containsKey(repo);
+        if (preparing || active) {
+            Downloader.cancel(this, repo);
+            startingDl = false;
+            extPrep = false;
+            if (dlBtn != null) {
+                dlBtn.setEnabled(true);
+                dlBtn.setText("↓  下载文件");
+            }
+            if (stateView != null) {
+                stateView.setTextColor(SUB);
+                stateView.setText("已取消下载");
+            }
+            return;
+        }
+        pickVersion();
+    }
+
     void pickVersion() {
         Downloader.pick(this, repo, new Downloader.OnPick() {
             public void onPick(final Gh.Asset a, final String version) {
                 stateView.setText("检测最快通道…");
                 stateView.setTextColor(SUB);
+                startingDl = true;
+                if (dlBtn != null) {
+                    dlBtn.setText("准备中");
+                    dlBtn.setEnabled(true);
+                }
                 Downloader.start(DetailActivity.this, repo, version, a, new Downloader.StartCb() {
                     public void onStart(long id, int channel) {
+                        startingDl = false;
+                        if (dlBtn != null) {
+                            dlBtn.setEnabled(true);
+                            dlBtn.setText("下载中 0%");
+                        }
                         stateView.setText("已加入下载：" + a.name + "  通道 " + Net.DL_NAMES[channel]
                                );
                         stateView.setTextColor(OK);
                     }
 
                     public void onErr(String msg) {
-                        stateView.setText("下载失败：" + msg);
-                        stateView.setTextColor(WARN);
+                        startingDl = false;
+                        if (dlBtn != null) {
+                            dlBtn.setEnabled(true);
+                            dlBtn.setText("↓  下载文件");
+                        }
+                        if ("已取消".equals(msg)) {
+                            stateView.setText("已取消下载");
+                            stateView.setTextColor(SUB);
+                        } else {
+                            stateView.setText("下载失败：" + msg);
+                            stateView.setTextColor(WARN);
+                        }
                     }
                 });
             }
@@ -503,8 +576,28 @@ public class DetailActivity extends Activity {
         dlUi.post(new Runnable() {
             public void run() {
                 if (!dlPolling || repo == null) return;
-                DlProgress.Row r = DlProgress.activeByRepo(DetailActivity.this).get(repo);
-                if (r != null) {
+                if (startingDl) {
+                    dlUi.postDelayed(this, 800);
+                    return;
+                }
+                if (DlProgress.isPreparing(repo)) {
+                    extPrep = true;
+                    if (dlBtn != null) dlBtn.setText("准备中");
+                    if (stateView != null) {
+                        stateView.setTextColor(SUB);
+                        stateView.setText("检测最快通道…");
+                    }
+                    dlUi.postDelayed(this, 800);
+                    return;
+                }
+                if (extPrep) {
+                    extPrep = false;
+                    if (dlBtn != null && "准备中".equals(dlBtn.getText().toString())) {
+                        dlBtn.setText("↓  下载文件");
+                    }
+                }
+                DlProgress.Row r = DlProgress.latestByRepo(DetailActivity.this).get(repo);
+                if (r != null && r.active()) {
                     dlHadActive = true;
                     int pct = r.pct();
                     if (dlBtn != null) dlBtn.setText("下载中 " + pct + "%");
@@ -513,16 +606,19 @@ public class DetailActivity extends Activity {
                         stateView.setText("下载中：" + r.title + "  " + pct + "%");
                     }
                 } else {
-                    if (dlHadActive) {
-                        dlHadActive = false;
-                        DlProgress.Row ok = DlProgress.latestSuccessful(DetailActivity.this, repo);
-                        if (stateView != null && ok != null) {
-                            stateView.setTextColor(OK);
-                            stateView.setText("已下载：" + ok.title + "（可在下载页安装/打开）");
-                        }
-                    }
+                    boolean had = dlHadActive;
+                    dlHadActive = false;
                     if (dlBtn != null && dlBtn.getText().toString().startsWith("下载中")) {
                         dlBtn.setText("↓  下载文件");
+                    }
+                    if (r != null && r.status == android.app.DownloadManager.STATUS_SUCCESSFUL) {
+                        if (stateView != null) {
+                            String cur = stateView.getText() == null ? "" : stateView.getText().toString();
+                            if (had || cur.isEmpty() || cur.startsWith("已下载") || cur.startsWith("已加入下载")) {
+                                stateView.setTextColor(OK);
+                                stateView.setText("已下载：" + r.title + "（可在下载页安装/打开）");
+                            }
+                        }
                     }
                 }
                 dlUi.postDelayed(this, 800);
@@ -638,7 +734,7 @@ public class DetailActivity extends Activity {
     void translateReadme() {
         if (detail.readme == null || detail.readme.isEmpty()) return;
         if (readmeTitle != null) readmeTitle.setText("README  翻译中…");
-        Trans.zh(this, detail.readme, new Trans.Cb() {
+        Trans.zhMarkdown(this, detail.readme, new Trans.Cb() {
             public void done(final String zh, final String err) {
                 runOnUiThread(new Runnable() {
                     public void run() {

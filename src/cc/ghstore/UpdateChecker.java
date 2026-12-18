@@ -135,12 +135,7 @@ public class UpdateChecker {
     }
 
     static String norm(String v) {
-        if (v == null) return "";
-        v = v.trim();
-        while (v.startsWith("v") || v.startsWith("V")) v = v.substring(1);
-        int k = v.indexOf('-');
-        if (k > 0) v = v.substring(0, k);
-        return v;
+        return VersionLogic.norm(v);
     }
 
     static int num(String s) {
@@ -153,15 +148,7 @@ public class UpdateChecker {
 
     /** 版本号逐段比较：a>b 返回 1，相等 0，a<b 返回 -1。 */
     static int cmp(String a, String b) {
-        String[] x = a.split("\\.");
-        String[] y = b.split("\\.");
-        int n = Math.max(x.length, y.length);
-        for (int i = 0; i < n; i++) {
-            int xi = i < x.length ? num(x[i]) : 0;
-            int yi = i < y.length ? num(y[i]) : 0;
-            if (xi != yi) return xi > yi ? 1 : -1;
-        }
-        return 0;
+        return VersionLogic.cmp(a, b);
     }
 
     static void check(final Activity act, final boolean manual, final Runnable onDone) {

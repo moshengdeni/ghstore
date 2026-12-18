@@ -14,7 +14,8 @@ public class ImageViewerActivity extends Activity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         int res = getIntent() == null ? 0 : getIntent().getIntExtra("res", 0);
-        if (res == 0) {
+        String url = getIntent() == null ? null : getIntent().getStringExtra("url");
+        if (res == 0 && (url == null || url.isEmpty())) {
             finish();
             return;
         }
@@ -22,9 +23,23 @@ public class ImageViewerActivity extends Activity {
         root.setBackgroundColor(0xFF000000);
 
         ZoomImageView iv = new ZoomImageView(this);
-        iv.setImageResource(res);
+        if (res != 0) iv.setImageResource(res);
         root.addView(iv, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        final android.widget.ProgressBar pb = new android.widget.ProgressBar(this);
+        if (res == 0) {
+            FrameLayout.LayoutParams plp = new FrameLayout.LayoutParams(dp(36), dp(36));
+            plp.gravity = Gravity.CENTER;
+            root.addView(pb, plp);
+            ImageLoader.load(iv, url,
+                    getResources().getDisplayMetrics().widthPixels,
+                    getResources().getDisplayMetrics().heightPixels,
+                    new Runnable() {
+                        public void run() {
+                            try { pb.setVisibility(View.GONE); } catch (Exception ignore) {}
+                        }
+                    });
+        }
 
         TextView close = new TextView(this);
         close.setText("✕");

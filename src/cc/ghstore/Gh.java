@@ -8,6 +8,8 @@ import org.json.JSONObject;
 
 import java.net.URLEncoder;
 import java.util.ArrayList;
+import java.util.Map;
+import java.util.HashMap;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
@@ -100,6 +102,7 @@ public class Gh {
         public List<String> topics = new ArrayList<String>();
         public List<Comment> comments = new ArrayList<Comment>();
         public String readme = "";
+        public List<String> images = new ArrayList<String>();
         public String error;
     }
 
@@ -285,6 +288,7 @@ public class Gh {
         final String[] repoBody = {null};
         final String[] readmeBody = {null};
         final String[] issuesBody = {null};
+        final String[] branch = {"main"};
         Thread t1 = new Thread(new Runnable() {
             public void run() {
                 try { repoBody[0] = Net.api("/repos/" + full); } catch (Exception e) { repoBody[0] = null; }
@@ -332,6 +336,8 @@ public class Gh {
             }
             d.homepage = o.optString("homepage", "");
             if ("null".equals(d.homepage)) d.homepage = "";
+            String br = o.optString("default_branch", "");
+            if (br != null && br.length() > 0) branch[0] = br;
             String up = o.optString("pushed_at", "");
             d.updated = up.length() >= 10 ? up.substring(0, 10) : "";
             JSONArray tp = o.optJSONArray("topics");
@@ -347,7 +353,11 @@ public class Gh {
                 JSONObject r = new JSONObject(readmeBody[0]);
                 String content = r.optString("content", "");
                 byte[] raw = Base64.decode(content.replace("\n", "").replace("\r", ""), Base64.DEFAULT);
-                d.readme = clean(new String(raw, "UTF-8"), 12000);
+                String rawText = new String(raw, "UTF-8");
+                String readmePath = r.optString("path", "");
+                // 把相对路径 / HTML 图片改成绝对地址，供 Markdown 渲染器直接加载
+                d.readme = keepMarkdown(absolutizeImages(rawText, full, branch[0], readmePath), 12000);
+                d.images = extractImages(rawText, full, branch[0], readmePath);
             } catch (Exception ignore) {
             }
         }
@@ -521,6 +531,165 @@ public class Gh {
         return r;
     }
 
+    /** 从 README 原文里提取可展示的图片地址，过滤徽章类小图，解析相对路径。 */
+    static List<String> extractImages(String md, String full, String branch, String readmePath) {
+        List<String> out = new ArrayList<String>();
+        if (md == null || md.isEmpty()) return out;
+        String s = md.replaceAll("(?s)```.*?```", "\n").replaceAll("(?s)<!--.*?-->", "");
+        try {
+            java.util.regex.Matcher m = java.util.regex.Pattern
+                    .compile("!\\[[^\\]]*\\]\\(\\s*([^)\\s]+)(?:\\s+\"[^\"]*\")?\\s*\\)")
+                    .matcher(s);
+            while (m.find() && out.size() < 8) addImage(out, m.group(1), full, branch, readmePath);
+            java.util.regex.Matcher m2 = java.util.regex.Pattern
+                    .compile("<img[^>]+src=[\"']([^\"']+)[\"']", java.util.regex.Pattern.CASE_INSENSITIVE)
+                    .matcher(s);
+            while (m2.find() && out.size() < 8) addImage(out, m2.group(1), full, branch, readmePath);
+        } catch (Exception ignore) {
+        }
+        return out;
+    }
+
+    static void addImage(List<String> out, String u, String full, String branch, String readmePath) {
+        if (u == null) return;
+        u = u.trim();
+        if (u.isEmpty() || u.startsWith("data:")) return;
+        String low = u.toLowerCase(java.util.Locale.US);
+        if (low.endsWith(".svg") || low.contains("shields.io") || low.contains("badgen")
+                || low.contains("badge") || low.contains("visitor") || low.contains("codecov")
+                || low.contains("coveralls") || low.contains("travis-ci") || low.contains("opencollective")
+                || low.contains("star-history") || low.contains("trendshift")) return;
+        if (u.startsWith("https://github.com/")) {
+            u = u.replace("https://github.com/", "https://raw.githubusercontent.com/").replace("/blob/", "/");
+        } else if (u.startsWith("http://") || u.startsWith("https://")) {
+            // 保留外链图片
+        } else if (u.startsWith("//")) {
+            u = "https:" + u;
+        } else {
+            String dir = "";
+            if (readmePath != null && readmePath.contains("/")) {
+                dir = readmePath.substring(0, readmePath.lastIndexOf('/') + 1);
+            }
+            if (u.startsWith("/")) u = u.substring(1);
+            else u = dir + u;
+            String[] parts = u.split("/");
+            java.util.ArrayDeque<String> st = new java.util.ArrayDeque<String>();
+            for (String part : parts) {
+                if (part.isEmpty() || part.equals(".")) continue;
+                if (part.equals("..")) {
+                    if (!st.isEmpty()) st.removeLast();
+                } else {
+                    st.addLast(part);
+                }
+            }
+            StringBuilder sb = new StringBuilder("https://raw.githubusercontent.com/")
+                    .append(full).append('/').append(branch).append('/');
+            for (String part : st) sb.append(part).append('/');
+            u = sb.toString();
+            if (u.endsWith("/")) u = u.substring(0, u.length() - 1);
+        }
+        if (u.length() > 0 && !out.contains(u)) out.add(u);
+    }
+
+    /** 把 README 中各种写法的图片地址解析成可直接加载的绝对 URL。 */
+    static String resolveImageUrl(String u, String full, String branch, String readmePath) {
+        if (u == null) return "";
+        u = u.trim();
+        if (u.isEmpty() || u.startsWith("data:")) return u;
+        if (u.startsWith("https://github.com/")) {
+            u = u.replace("https://github.com/", "https://raw.githubusercontent.com/").replace("/blob/", "/");
+        } else if (u.startsWith("http://") || u.startsWith("https://")) {
+            // external image
+        } else if (u.startsWith("//")) {
+            u = "https:" + u;
+        } else {
+            String dir = "";
+            if (readmePath != null && readmePath.contains("/")) {
+                dir = readmePath.substring(0, readmePath.lastIndexOf('/') + 1);
+            }
+            if (u.startsWith("/")) u = u.substring(1);
+            else u = dir + u;
+            String[] parts = u.split("/");
+            java.util.ArrayDeque<String> st = new java.util.ArrayDeque<String>();
+            for (String part : parts) {
+                if (part.isEmpty() || part.equals(".")) continue;
+                if (part.equals("..")) { if (!st.isEmpty()) st.removeLast(); }
+                else st.addLast(part);
+            }
+            StringBuilder sb = new StringBuilder("https://raw.githubusercontent.com/")
+                    .append(full).append('/').append(branch).append('/');
+            for (String part : st) sb.append(part).append('/');
+            u = sb.toString();
+            if (u.endsWith("/")) u = u.substring(0, u.length() - 1);
+        }
+        return u;
+    }
+
+    static String absolutizeImages(String md, String full, String branch, String readmePath) {
+        if (md == null || md.isEmpty()) return "";
+        String s = md;
+        // 引用式图片定义：[id]: url
+        Map<String, String> refs = new HashMap<String, String>();
+        try {
+            java.util.regex.Matcher rd = java.util.regex.Pattern
+                    .compile("(?m)^\\s*\\[([^\\]]+)\\]:\\s*(\\S+)(?:\\s+.*)?$").matcher(s);
+            while (rd.find()) refs.put(rd.group(1).trim().toLowerCase(), rd.group(2).trim());
+            // ![alt][id]
+            java.util.regex.Matcher rm = java.util.regex.Pattern
+                    .compile("!\\[([^\\]]*)\\]\\[([^\\]]+)\\]").matcher(s);
+            StringBuffer sb = new StringBuffer();
+            while (rm.find()) {
+                String url = refs.get(rm.group(2).trim().toLowerCase());
+                if (url != null) {
+                    String abs = resolveImageUrl(url, full, branch, readmePath);
+                    rm.appendReplacement(sb, java.util.regex.Matcher.quoteReplacement(
+                            "![" + rm.group(1) + "](" + abs + ")"));
+                }
+            }
+            rm.appendTail(sb);
+            s = sb.toString();
+        } catch (Exception ignore) {
+        }
+        // 行内 Markdown 图片 ![alt](url)
+        try {
+            java.util.regex.Matcher m = java.util.regex.Pattern
+                    .compile("!\\[([^\\]]*)\\]\\(\\s*([^)\\s]+)([^)]*)\\)").matcher(s);
+            StringBuffer sb = new StringBuffer();
+            while (m.find()) {
+                String abs = resolveImageUrl(m.group(2), full, branch, readmePath);
+                m.appendReplacement(sb, java.util.regex.Matcher.quoteReplacement(
+                        "![" + m.group(1) + "](" + abs + m.group(3) + ")"));
+            }
+            m.appendTail(sb);
+            s = sb.toString();
+        } catch (Exception ignore) {
+        }
+        // HTML <img src="...">
+        try {
+            java.util.regex.Matcher m = java.util.regex.Pattern
+                    .compile("(<img[^>]+src=[\"'])([^\"']+)([\"'])",
+                            java.util.regex.Pattern.CASE_INSENSITIVE).matcher(s);
+            StringBuffer sb = new StringBuffer();
+            while (m.find()) {
+                String abs = resolveImageUrl(m.group(2), full, branch, readmePath);
+                m.appendReplacement(sb, java.util.regex.Matcher.quoteReplacement(
+                        m.group(1) + abs + m.group(3)));
+            }
+            m.appendTail(sb);
+            s = sb.toString();
+        } catch (Exception ignore) {
+        }
+        return s;
+    }
+
+    /** 保留原始 Markdown（标题、代码块、图片、链接），只做换行统一与长度限制。 */
+    static String keepMarkdown(String md, int max) {
+        if (md == null) return "";
+        String s = md.replace("\r\n", "\n").replace('\r', '\n');
+        if (s.length() > max) s = s.substring(0, max) + "\n…";
+        return s;
+    }
+
     static String clean(String md, int max) {
         String s = md;
         s = s.replaceAll("(?s)```.*?```", "\n");
@@ -555,6 +724,9 @@ public class Gh {
             o.put("forks", d.forks);
             o.put("issues", d.issues);
             o.put("readme", d.readme);
+            JSONArray im = new JSONArray();
+            if (d.images != null) for (String u : d.images) im.put(u);
+            o.put("images", im);
             JSONArray t = new JSONArray();
             for (String s : d.topics) t.put(s);
             o.put("topics", t);
@@ -592,6 +764,8 @@ public class Gh {
             d.forks = o.optLong("forks", 0);
             d.issues = o.optLong("issues", 0);
             d.readme = o.optString("readme", "");
+            JSONArray im = o.optJSONArray("images");
+            if (im != null) for (int i = 0; i < im.length(); i++) d.images.add(im.optString(i));
             JSONArray t = o.optJSONArray("topics");
             if (t != null) for (int i = 0; i < t.length(); i++) d.topics.add(t.optString(i));
             JSONArray cs = o.optJSONArray("comments");
@@ -619,28 +793,31 @@ public class Gh {
     // ------------------------------------------------------------- 搜索
 
     public static List<Repo> search(Context c, String kw, int page, int perPage) throws Exception {
-        String k = kw.trim();
-        List<Repo> list = query(c, k, page, perPage, true, false);
-        if (list.isEmpty()) list = query(c, k, page, perPage, false, false);
-        List<Repo> out = related(list, k);
-        sortByNameRelevance(out, k);
-        return out;
+        return search(c, kw, page, perPage, "", "desc", "", 0, 0);
+    }
+
+    /** sort: ""（最佳匹配）/stars/forks/updated；order: asc/desc；lang 为空不过滤。 */
+    public static List<Repo> search(Context c, String kw, int page, int perPage, String sort,
+                                    String order, String lang, int minStars, int days) throws Exception {
+        List<Repo> list = queryFull(c, kw, page, perPage, sort, order, lang, minStars, days, false);
+        return new ArrayList<Repo>(list);
     }
 
     public static List<Repo> cachedSearch(Context c, String kw, int page, int perPage) {
-        String k = kw.trim();
+        return cachedSearch(c, kw, page, perPage, "", "desc", "", 0, 0);
+    }
+
+    public static List<Repo> cachedSearch(Context c, String kw, int page, int perPage, String sort,
+                                          String order, String lang, int minStars, int days) {
         try {
-            List<Repo> list = query(c, k, page, perPage, true, true);
-            if (list.isEmpty()) list = query(c, k, page, perPage, false, true);
-            List<Repo> out = related(list, k);
-            sortByNameRelevance(out, k);
-            return out;
+            List<Repo> list = queryFull(c, kw, page, perPage, sort, order, lang, minStars, days, true);
+            return new ArrayList<Repo>(list);
         } catch (Exception e) {
             return null;
         }
     }
 
-    /** 按项目名称（仓库名）与关键词的关联度排序，名称完全/前缀/包含优先。 */
+    /** 按综合相关度排序（保留兼容，主搜索已改用 GitHub 服务端排序）。 */
     public static void sortByNameRelevance(List<Repo> list, final String kw) {
         final String k = kw == null ? "" : kw.toLowerCase(Locale.US).trim();
         final String[] toks = k.split("[\\s,，。/]+");
@@ -653,27 +830,56 @@ public class Gh {
                 String full = r.full.toLowerCase(Locale.US);
                 String name = full.contains("/") ? full.substring(full.indexOf('/') + 1) : full;
                 String d = r.desc == null ? "" : r.desc.toLowerCase(Locale.US);
+                String tp = r.topics == null ? "" : r.topics.toLowerCase(Locale.US);
                 int s = 0;
-                if (name.equals(k)) s += 100;
-                if (name.startsWith(k)) s += 40;
-                if (name.contains(k)) s += 25;
-                if (full.contains(k)) s += 8;
+                if (name.equals(k)) s += 120;
+                if (name.startsWith(k)) s += 50;
+                if (name.contains(k)) s += 30;
+                if (full.contains(k)) s += 10;
+                if (d.contains(k)) s += 14;
+                if (tp.contains(k)) s += 10;
                 for (String t : toks) {
                     if (t.length() >= 2) {
                         if (name.contains(t)) s += 6;
-                        if (d.contains(t)) s += 2;
+                        if (d.contains(t)) s += 3;
+                        if (tp.contains(t)) s += 3;
+                        if (full.contains(t)) s += 2;
                     }
                 }
-                if (r.stars > 0) s += (int) Math.min(4, Math.log10(r.stars));
+                if (r.stars > 0) s += (int) Math.min(3, Math.log10(r.stars));
                 return s;
             }
         });
     }
 
     static List<Repo> query(Context c, String kw, int page, int perPage, boolean minStars, boolean cacheOnly) throws Exception {
-        String q = kw + " in:name,description fork:false" + (minStars ? " stars:>=20" : "");
-        String path = "/search/repositories?q=" + URLEncoder.encode(q, "UTF-8")
-                + "&sort=stars&order=desc&per_page=" + perPage + "&page=" + page;
+        return queryFull(c, kw, page, perPage, "", "desc", "", minStars ? 20 : 0, 0, cacheOnly);
+    }
+
+    static List<Repo> queryFull(Context c, String kw, int page, int perPage, String sort,
+                                String order, String lang, int minStars, int days, boolean cacheOnly) throws Exception {
+        String k = kw == null ? "" : kw.trim();
+        StringBuilder q = new StringBuilder(k);
+        // 与 Komi Store 一致：只搜名称和简介，排除归档，允许 fork
+        q.append(" in:name,description archived:false fork:true");
+        if (minStars > 0) q.append(" stars:>=").append(minStars);
+        if (lang != null && !lang.trim().isEmpty()) {
+            q.append(" language:").append(lang.trim().replace(" ", ""));
+        }
+        if (days > 0) {
+            try {
+                java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US);
+                f.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
+                String d = f.format(new java.util.Date(System.currentTimeMillis() - (long) days * 86400000L));
+                q.append(" pushed:>=").append(d);
+            } catch (Exception ignore) {
+            }
+        }
+        String path = "/search/repositories?q=" + URLEncoder.encode(q.toString(), "UTF-8")
+                + "&per_page=" + perPage + "&page=" + page;
+        if (sort != null && !sort.isEmpty()) {
+            path += "&sort=" + sort + "&order=" + ("asc".equals(order) ? "asc" : "desc");
+        }
         String key = "search:" + path;
         String body = DiskCache.get(c, key);
         if (body == null) {
@@ -683,7 +889,7 @@ public class Gh {
         }
         List<Repo> list = parseItems(body);
         List<Repo> filtered = filterJunk(list);
-        return filtered.isEmpty() ? related(list, kw) : related(filtered, kw);
+        return filtered.isEmpty() ? list : filtered;
     }
 
     public static List<Repo> related(List<Repo> in, String kw) {
@@ -692,12 +898,13 @@ public class Gh {
         List<Repo> hit = new ArrayList<Repo>();
         List<Repo> miss = new ArrayList<Repo>();
         for (Repo r : in) {
-            String d = (r.desc == null ? "" : r.desc).toLowerCase();
-            String n = r.full.toLowerCase();
-            boolean h = d.contains(k) || n.contains(k);
+            String d = (r.desc == null ? "" : r.desc).toLowerCase(Locale.US);
+            String n = r.full.toLowerCase(Locale.US);
+            String tp = (r.topics == null ? "" : r.topics).toLowerCase(Locale.US);
+            boolean h = d.contains(k) || n.contains(k) || tp.contains(k);
             if (!h) {
                 for (String t : toks) {
-                    if (t.length() >= 2 && (d.contains(t) || n.contains(t))) {
+                    if (t.length() >= 2 && (d.contains(t) || n.contains(t) || tp.contains(t))) {
                         h = true;
                         break;
                     }

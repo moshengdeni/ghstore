@@ -4,10 +4,12 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.DialogInterface;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.content.SharedPreferences;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -22,6 +24,9 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
+
+import java.io.File;
+import java.util.ArrayList;
 import android.widget.Toast;
 
 import java.util.Map;
@@ -89,9 +94,10 @@ public class SettingsActivity extends Activity implements Dock.Host {
         if (d != 0) {
             Nav.pendingEnterDir = 0;
             if (root != null) {
-                float w = getResources().getDisplayMetrics().widthPixels;
-                root.setTranslationX(d * w);
-                root.animate().translationX(0).setDuration(200).start();
+                root.setTranslationX(dp(24) * d);
+                root.setAlpha(0.94f);
+                root.animate().translationX(0f).alpha(1f).setDuration(220)
+                        .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
             }
         }
     }
@@ -193,6 +199,12 @@ public class SettingsActivity extends Activity implements Dock.Host {
         Dock.overlay(shell, this, Dock.SETTINGS);
         setContentView(shell);
         Bars.full(this, shell);
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission("android.permission.POST_NOTIFICATIONS")
+                != PackageManager.PERMISSION_GRANTED && !Prefs.notifAsked(this)) {
+            Prefs.setNotifAsked(this, true);
+            requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 9101);
+        }
 
         // ---------- GitHub 账号（整张卡片可点击） ----------
         LinearLayout accCard = card();
@@ -213,12 +225,107 @@ public class SettingsActivity extends Activity implements Dock.Host {
         accCard.addView(row("账号", logged ? "@" + Prefs.ghUser(this) + "  ›" : "登录 GitHub  ›"));
         accCard.addView(note("点此登录或管理账号；登录后收藏与 GitHub 星标同步，可在 Issue 下评论。"));
 
+        // ---------- 已安装项目（独立卡片，仅手动选择；默认折叠识别结果） ----------
+        LinearLayout installedCard = card();
+        header(installedCard, "检测项目更新", "测试版");
+        instStatus = tv("点击「手动选择」勾选应用开始识别", 12, SUB, false);
+        instStatus.setPadding(0, dp(4), 0, dp(4));
+        installedCard.addView(instStatus);
+
+        instProgress = new android.widget.ProgressBar(this, null,
+                android.R.attr.progressBarStyleHorizontal);
+        instProgress.setMax(100);
+        instProgress.setProgress(0);
+        try {
+            instProgress.setProgressTintList(android.content.res.ColorStateList.valueOf(ACC));
+            instProgress.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(LINE));
+        } catch (Exception ignore) {
+        }
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(4));
+        plp.topMargin = dp(Design.SPACE_4);
+        plp.bottomMargin = dp(Design.SPACE_4);
+        instProgress.setVisibility(View.GONE);
+        installedCard.addView(instProgress, plp);
+
+        LinearLayout instModeRow = new LinearLayout(this);
+        instModeRow.setOrientation(LinearLayout.HORIZONTAL);
+        instModeRow.setPadding(0, dp(Design.SPACE_8), 0, dp(Design.SPACE_4));
+        TextView manualBtn = tv("手动选择", 12, ACC, true);
+        manualBtn.setPadding(dp(14), dp(8), dp(14), dp(8));
+        manualBtn.setBackground(pill(CARD, LINE));
+        manualBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                startActivityForResult(new Intent(SettingsActivity.this, InstalledPickActivity.class),
+                        REQ_INSTALLED_PICK);
+                overridePendingTransition(0, 0);
+            }
+        });
+        PressFx.attach(manualBtn);
+        instModeRow.addView(manualBtn);
+        updateAllBtn = tv("更新全部", 12, p.onAccent, true);
+        updateAllBtn.setPadding(dp(14), dp(8), dp(14), dp(8));
+        updateAllBtn.setBackground(pill(ACC, 0));
+        updateAllBtn.setVisibility(View.GONE);
+        LinearLayout.LayoutParams ualp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        ualp.leftMargin = dp(8);
+        updateAllBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { startUpdateAll(); }
+        });
+        PressFx.attach(updateAllBtn);
+        instModeRow.addView(updateAllBtn, ualp);
+        installedCard.addView(instModeRow);
+
+        instListBox = new LinearLayout(this);
+        instListBox.setOrientation(LinearLayout.VERTICAL);
+        instListBox.setVisibility(View.GONE); // 识别结果默认折叠
+        installedCard.addView(instListBox);
+
+        instToggle = tv("展开识别结果  ▾", 12, ACC, true);
+        instToggle.setPadding(0, dp(8), 0, dp(2));
+        instToggle.setVisibility(View.GONE);
+        instToggle.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                if (instListBox == null) return;
+                boolean show = instListBox.getVisibility() != View.VISIBLE;
+                if (!show && instShowAllUpdates) {
+                    instShowAllUpdates = false;
+                    if (instCache != null) renderInstalled(instCache, 0, 0);
+                    return;
+                }
+                instListBox.setVisibility(show ? View.VISIBLE : View.GONE);
+                instToggle.setText(show ? "收起识别结果  ▴" : "展开识别结果  ▾");
+            }
+        });
+        PressFx.attach(instToggle);
+        installedCard.addView(instToggle);
+        instAllUpdatesBtn = tv("显示所有需要更新的项目  ›", 12, ACC, true);
+        instAllUpdatesBtn.setPadding(0, dp(8), 0, dp(2));
+        instAllUpdatesBtn.setVisibility(View.GONE);
+        instAllUpdatesBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                instShowAllUpdates = true;
+                if (instCache != null) renderInstalled(instCache, 0, 0);
+            }
+        });
+        PressFx.attach(instAllUpdatesBtn);
+        installedCard.addView(instAllUpdatesBtn);
+        installedCard.addView(note("测试版功能：只识别手动选择的应用；必须有对应的 GitHub 项目、APK 安装包且版本更高时才会提示更新。"));
+
+        if (instCache != null) {
+            renderInstalled(instCache, 0, 0);
+        } else {
+            instStatus.setText("点击「手动选择」勾选应用开始识别");
+        }
+
+
         // ---------- 外观 ----------
         LinearLayout look = card();
         header(look, "外观", "");
         LinearLayout modeRow = new LinearLayout(this);
         modeRow.setOrientation(LinearLayout.HORIZONTAL);
-        modeRow.setPadding(0, dp(4), 0, dp(10));
+        modeRow.setPadding(0, dp(Design.SPACE_4), 0, dp(Design.SPACE_8));
         addChoice(modeRow, "亮色模式", Prefs.themeMode(this) == 0, new Runnable() {
             public void run() {
                 Prefs.setThemeMode(SettingsActivity.this, 0);
@@ -581,7 +688,7 @@ public class SettingsActivity extends Activity implements Dock.Host {
             public void onClick(View v) { openUrl("https://github.com/moshengdeni/ghstore/issues"); }
         });
         aboutCard.addView(issueRow);
-        aboutCard.addView(row("开发者", "jjm"));
+        aboutCard.addView(row("开发者", "陌生的ni"));
         aboutCard.addView(row("数据来源", "GitHub REST API"));
         aboutCard.addView(row("翻译", "Google / MyMemory / GitHub Models"));
         aboutCard.addView(note("本应用为非官方客户端，与 GitHub 无关；项目信息与文件来自 GitHub 公开接口。AI 翻译内容由第三方模型生成，使用前需自备 Token 或 API Key，并按服务商规则计费。"));
@@ -598,7 +705,7 @@ public class SettingsActivity extends Activity implements Dock.Host {
         c.setBackground(cardBg());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = dp(14);
+        lp.bottomMargin = dp(Design.SPACE_16);
         box.addView(c, lp);
         return c;
     }
@@ -612,14 +719,15 @@ public class SettingsActivity extends Activity implements Dock.Host {
         TextView found = null;
         if (!badge.isEmpty()) {
             TextView b = tv(badge, 10, DIM, false);
-            b.setPadding(dp(8), dp(2), dp(8), dp(2));
+            b.setPadding(dp(Design.SPACE_8), dp(Design.SPACE_4),
+                    dp(Design.SPACE_8), dp(Design.SPACE_4));
             b.setBackground(pill(CARD, LINE));
             h.addView(b);
             found = b;
         }
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = dp(6);
+        lp.bottomMargin = dp(Design.SPACE_8);
         parent.addView(h, lp);
         return found;
     }
@@ -635,7 +743,8 @@ public class SettingsActivity extends Activity implements Dock.Host {
     void addChoice(LinearLayout row, String label, boolean on, final Runnable click) {
         TextView c = tv(label, 13, on ? ONACC : SUB, on);
         c.setGravity(Gravity.CENTER);
-        c.setPadding(dp(14), dp(8), dp(14), dp(8));
+        c.setPadding(dp(Design.SPACE_12), dp(Design.SPACE_8),
+                dp(Design.SPACE_12), dp(Design.SPACE_8));
         c.setBackground(on ? pill(ACC, 0) : pill(CARD, LINE));
         PressFx.attach(c);
         c.setOnClickListener(new View.OnClickListener() {
@@ -653,7 +762,7 @@ public class SettingsActivity extends Activity implements Dock.Host {
         LinearLayout r = new LinearLayout(this);
         r.setOrientation(LinearLayout.HORIZONTAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setPadding(0, dp(10), 0, dp(10));
+        r.setPadding(0, dp(Design.SPACE_8), 0, dp(Design.SPACE_8));
         r.addView(tv(label, 13, TXT, false), new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         TextView sw = tv(on ? "开" : "关", 12, on ? ONACC : SUB, true);
@@ -672,7 +781,7 @@ public class SettingsActivity extends Activity implements Dock.Host {
     TextView note(String s) {
         TextView t = tv(s, 11, DIM, false);
         t.setLineSpacing(dp(2), 1f);
-        t.setPadding(0, dp(6), 0, dp(6));
+        t.setPadding(0, dp(Design.SPACE_8), 0, dp(Design.SPACE_8));
         return t;
     }
 
@@ -719,7 +828,304 @@ public class SettingsActivity extends Activity implements Dock.Host {
         } else if (!loginShown.equals(Prefs.ghUser(this))) {
             rebuildKeepScroll();
         }
+        if (!batchLaunching && batchFiles != null && !batchFiles.isEmpty()) {
+            installBatchNext();
+        }
         playEnter();
+    }
+
+    static final int REQ_INSTALLED_PICK = 7801;
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req == REQ_INSTALLED_PICK && res == RESULT_OK && data != null) {
+            ArrayList<String> pkgs = data.getStringArrayListExtra("pkgs");
+            if (pkgs != null && !pkgs.isEmpty()) startManualInstalledScan(pkgs);
+        }
+    }
+
+    void startManualInstalledScan(ArrayList<String> pkgs) {
+        if (instStatus == null || instListBox == null) return;
+        final int gen = ++instGen;
+        instStatus.setText("正在识别所选应用… 0%");
+        instShowAllUpdates = false;
+        if (instAllUpdatesBtn != null) instAllUpdatesBtn.setVisibility(View.GONE);
+        instListBox.removeAllViews();
+        instListBox.setVisibility(View.GONE);
+        if (instToggle != null) instToggle.setVisibility(View.GONE);
+        if (instProgress != null) {
+            instProgress.setVisibility(View.VISIBLE);
+            instProgress.setProgress(0);
+        }
+        InstalledProjects.scanSelected(getApplicationContext(), pkgs, new InstalledProjects.Cb() {
+            public void progress(final int done, final int total) {
+                instStatus.post(new Runnable() {
+                    public void run() {
+                        if (isFinishing() || gen != instGen || instStatus == null) return;
+                        int pct = total > 0 ? Math.min(100, done * 100 / total) : 0;
+                        instStatus.setText("正在识别所选应用  " + pct + "%");
+                        animateInstalledProgress(pct);
+                    }
+                });
+            }
+
+            public void done(final java.util.List<InstalledProjects.App> matched, final int scanned, final int candidates) {
+                instCache = matched;
+                instCacheAt = System.currentTimeMillis();
+                instStatus.post(new Runnable() {
+                    public void run() {
+                        if (isFinishing() || gen != instGen) return;
+                        instCacheAt = System.currentTimeMillis();
+                        if (instProgress != null) {
+                            animateInstalledProgress(100);
+                            instProgress.setVisibility(View.GONE);
+                        }
+                        renderInstalled(matched, 0, 0);
+                    }
+                });
+            }
+        });
+    }
+
+    void startInstalledScan() {
+        if (instStatus == null || instListBox == null) return;
+        final int gen = ++instGen;
+        instStatus.setText("正在扫描已安装应用… 0%");
+        instShowAllUpdates = false;
+        if (instAllUpdatesBtn != null) instAllUpdatesBtn.setVisibility(View.GONE);
+        instListBox.removeAllViews();
+        instListBox.setVisibility(View.GONE);
+        if (instToggle != null) instToggle.setVisibility(View.GONE);
+        if (instProgress != null) {
+            instProgress.setVisibility(View.VISIBLE);
+            instProgress.setProgress(0);
+        }
+        InstalledProjects.scan(getApplicationContext(), new InstalledProjects.Cb() {
+            public void progress(final int done, final int total) {
+                instStatus.post(new Runnable() {
+                    public void run() {
+                        if (isFinishing() || gen != instGen || instStatus == null) return;
+                        int pct = total > 0 ? Math.min(100, done * 100 / total) : 0;
+                        instStatus.setText("正在识别项目  " + pct + "%");
+                        animateInstalledProgress(pct);
+                    }
+                });
+            }
+
+            public void done(final java.util.List<InstalledProjects.App> matched, final int scanned, final int candidates) {
+                instCache = matched;
+                instCacheAt = System.currentTimeMillis();
+                final int[] counts = {scanned, candidates};
+                instStatus.post(new Runnable() {
+                    public void run() {
+                        if (isFinishing() || gen != instGen) return;
+                        instCacheAt = System.currentTimeMillis();
+                        if (instProgress != null) {
+                            animateInstalledProgress(100);
+                            instProgress.setVisibility(View.GONE);
+                        }
+                        renderInstalled(matched, counts[0], counts[1]);
+                    }
+                });
+            }
+        });
+    }
+
+    void animateInstalledProgress(int pct) {
+        if (instProgress == null) return;
+        int cur = instProgress.getProgress();
+        if (pct <= cur) {
+            instProgress.setProgress(pct);
+            return;
+        }
+        android.animation.ObjectAnimator.ofInt(instProgress, "progress", cur, pct)
+                .setDuration(260).start();
+    }
+
+    void renderInstalled(java.util.List<InstalledProjects.App> list, int scanned, int candidates) {
+        if (instStatus == null || instListBox == null) return;
+        if (scanned > 0) {
+            instStatus.setText("已扫描 " + scanned + " 个第三方应用，筛出 " + candidates
+                    + " 个候选，识别到 " + list.size() + " 个 GitHub 项目");
+        } else {
+            instStatus.setText("识别到 " + list.size() + " 个已安装的 GitHub 项目");
+        }
+        instListBox.removeAllViews();
+        int updateCount = 0;
+        for (InstalledProjects.App x : list) if (x.hasUpdate) updateCount++;
+        java.util.List<InstalledProjects.App> display = list;
+        if (instShowAllUpdates) {
+            display = new ArrayList<InstalledProjects.App>();
+            for (InstalledProjects.App x : list) if (x.hasUpdate) display.add(x);
+        }
+        boolean expanded = instShowAllUpdates;
+        instListBox.setVisibility(expanded ? View.VISIBLE : View.GONE);
+        if (updateAllBtn != null) updateAllBtn.setVisibility(updateCount > 0 ? View.VISIBLE : View.GONE);
+        if (instToggle != null) {
+            instToggle.setVisibility(list.isEmpty() ? View.GONE : View.VISIBLE);
+            instToggle.setText(expanded ? "收起识别结果  ▴" : "展开识别结果  ▾");
+        }
+        if (instAllUpdatesBtn != null) {
+            instAllUpdatesBtn.setVisibility(updateCount > 0 && !instShowAllUpdates ? View.VISIBLE : View.GONE);
+            instAllUpdatesBtn.setText("显示所有需要更新的项目（" + updateCount + "）  ›");
+        }
+        int max = instShowAllUpdates ? display.size() : Math.min(display.size(), 6);
+        for (int i = 0; i < max; i++) {
+            InstalledProjects.App a = display.get(i);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.VERTICAL);
+            row.setPadding(0, dp(8), 0, dp(6));
+            LinearLayout top = new LinearLayout(this);
+            top.setOrientation(LinearLayout.HORIZONTAL);
+            top.setGravity(Gravity.CENTER_VERTICAL);
+            TextView name = tv(a.label + "   v" + (a.installed == null || a.installed.isEmpty() ? "?" : a.installed),
+                    13, TXT, true);
+            name.setSingleLine(true);
+            name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            top.addView(name, new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            String st = a.hasUpdate ? "有更新！" : "无更新";
+            TextView status = tv(st + "  ›", 12, a.hasUpdate ? ACC : DIM, a.hasUpdate);
+            top.addView(status);
+            row.addView(top);
+            TextView sub = tv((a.repo == null ? "" : a.repo) + "  ·  " + a.pkg, 12, DIM, false);
+            sub.setSingleLine(true);
+            sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            sub.setPadding(0, dp(3), 0, 0);
+            row.addView(sub);
+            if (a.repo != null && a.repo.indexOf('/') > 0) {
+                row.setOnClickListener(new View.OnClickListener() {
+                    public void onClick(View v) {
+                        Nav.enterForward = true;
+                        Nav.pendingEnterDir = 1;
+                        Intent i = new Intent(SettingsActivity.this, DetailActivity.class);
+                        i.putExtra("repo", a.repo);
+                        startActivity(i);
+                        overridePendingTransition(0, 0);
+                    }
+                });
+                PressFx.attach(row);
+            }
+            row.setOnLongClickListener(new View.OnLongClickListener() {
+                public boolean onLongClick(View v) {
+                    showAppActions(a);
+                    return true;
+                }
+            });
+            instListBox.addView(row);
+        }
+        if (display.isEmpty()) {
+            TextView none = tv(instShowAllUpdates ? "没有需要更新的项目" : "暂未识别到对应的 GitHub 项目", 12, SUB, false);
+            none.setPadding(0, dp(6), 0, dp(2));
+            instListBox.addView(none);
+        } else if (!instShowAllUpdates && display.size() > max) {
+            TextView more = tv("还有 " + (display.size() - max) + " 个已识别项目未显示", 12, DIM, false);
+            more.setPadding(0, dp(6), 0, dp(2));
+            instListBox.addView(more);
+        }
+    }
+
+    void showAppActions(final InstalledProjects.App a) {
+        String ignoreLabel = UpdateDb.checkEnabled(this, a.pkg) ? "忽略此应用更新" : "恢复此应用更新";
+        final String[] items = new String[]{"APK 检查", "跳过此版本", ignoreLabel};
+        new android.app.AlertDialog.Builder(this)
+                .setTitle(a.label)
+                .setItems(items, new android.content.DialogInterface.OnClickListener() {
+                    public void onClick(android.content.DialogInterface d, int which) {
+                        if (which == 0) {
+                            Intent i = new Intent(SettingsActivity.this, ApkInspectActivity.class);
+                            i.putExtra("pkg", a.pkg);
+                            startActivity(i);
+                        } else if (which == 1) {
+                            UpdateDb.setSkipTag(SettingsActivity.this, a.pkg,
+                                    a.latest == null ? "" : a.latest);
+                            a.hasUpdate = false;
+                            if (instCache != null) renderInstalled(instCache, 0, 0);
+                            android.widget.Toast.makeText(SettingsActivity.this, "已跳过此版本",
+                                    android.widget.Toast.LENGTH_SHORT).show();
+                        } else {
+                            boolean now = !Prefs.checkEnabled(SettingsActivity.this, a.pkg);
+                            UpdateDb.setCheckEnabled(SettingsActivity.this, a.pkg, now);
+                            if (!now) a.hasUpdate = false;
+                            if (instCache != null) renderInstalled(instCache, 0, 0);
+                            android.widget.Toast.makeText(SettingsActivity.this,
+                                    now ? "已恢复此应用的更新检查" : "已忽略此应用的更新",
+                                    android.widget.Toast.LENGTH_SHORT).show();
+                        }
+                    }
+                }).show();
+    }
+
+    void startUpdateAll() {
+        if (instCache == null) return;
+        final java.util.List<InstalledProjects.App> targets = new ArrayList<InstalledProjects.App>();
+        for (InstalledProjects.App a : instCache) {
+            if (a.hasUpdate && a.apkUrl != null && !a.apkUrl.isEmpty()) targets.add(a);
+        }
+        if (targets.isEmpty()) {
+            android.widget.Toast.makeText(this, "没有可更新的项目", android.widget.Toast.LENGTH_SHORT).show();
+            return;
+        }
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("更新全部")
+                .setMessage("将依次下载并安装 " + targets.size() + " 个更新，系统安装确认会逐个出现。")
+                .setPositiveButton("开始", new android.content.DialogInterface.OnClickListener() {
+                    public void onClick(android.content.DialogInterface d, int w) { doUpdateAll(targets); }
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    void doUpdateAll(final java.util.List<InstalledProjects.App> targets) {
+        android.widget.Toast.makeText(this, "正在下载 " + targets.size() + " 个更新…", android.widget.Toast.LENGTH_SHORT).show();
+        new Thread(new Runnable() {
+            public void run() {
+                final java.util.List<File> files = new ArrayList<File>();
+                for (InstalledProjects.App a : targets) {
+                    try {
+                        File f = ApkVerifier.download(SettingsActivity.this, a.apkUrl);
+                        if (f != null && f.exists()) {
+                            File dir = new File(getExternalFilesDir(null), "batch");
+                            if (!dir.exists()) dir.mkdirs();
+                            File dest = new File(dir, (a.apkName == null || a.apkName.isEmpty() ? "update.apk" : Prefs.safe(a.apkName)));
+                            java.io.FileInputStream in = new java.io.FileInputStream(f);
+                            java.io.FileOutputStream out = new java.io.FileOutputStream(dest);
+                            byte[] buf = new byte[16384];
+                            int n;
+                            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                            out.close(); in.close();
+                            f.delete();
+                            files.add(dest);
+                        }
+                    } catch (Exception ignore) {
+                    }
+                }
+                runOnUiThread(new Runnable() {
+                    public void run() {
+                        if (isFinishing()) return;
+                        batchFiles = new ArrayList<File>(files);
+                        if (batchFiles.isEmpty()) {
+                            android.widget.Toast.makeText(SettingsActivity.this, "下载更新失败", android.widget.Toast.LENGTH_SHORT).show();
+                        } else {
+                            installBatchNext();
+                        }
+                    }
+                });
+            }
+        }).start();
+    }
+
+    void installBatchNext() {
+        if (batchFiles == null || batchFiles.isEmpty()) return;
+        File f = batchFiles.remove(0);
+        batchLaunching = true;
+        try {
+            UpdateChecker.installApk(this, f);
+        } catch (Exception ignore) {
+        }
+        // 下一次 onResume 时继续安装下一个
+        batchLaunching = false;
     }
 
     void openUrl(String url) {
@@ -785,6 +1191,16 @@ public class SettingsActivity extends Activity implements Dock.Host {
     }
 
     boolean leaving = false;
+
+    LinearLayout instListBox;
+    TextView instStatus, instToggle, instAllUpdatesBtn, updateAllBtn;
+    boolean instShowAllUpdates = false;
+    android.widget.ProgressBar instProgress;
+    java.util.List<File> batchFiles = new ArrayList<File>();
+    boolean batchLaunching = false;
+    static java.util.List<InstalledProjects.App> instCache;
+    static long instCacheAt = 0L;
+    int instGen = 0;
 
     public void finish() {
         View c = content();

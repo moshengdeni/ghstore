@@ -122,6 +122,71 @@ public class Trans {
         return total > 0 && cjk * 100 / total >= 20;
     }
 
+    /** Markdown 安全翻译：保护代码块、内联代码、图片、链接、HTML 标签，翻译后再还原。 */
+    public static void zhMarkdown(final Context c, final String src, final Cb cb) {
+        if (src == null || src.trim().isEmpty()) {
+            cb.done(src == null ? "" : src, null);
+            return;
+        }
+        final java.util.List<String> blocks = new java.util.ArrayList<String>();
+        String masked = maskMarkdown(src, blocks);
+        zh(c, masked, new Cb() {
+            public void done(String zh, String err) {
+                if (zh == null) { cb.done(null, err); return; }
+                String restored = restoreMarkdown(zh, blocks);
+                if (restored == null) cb.done(src, null);
+                else cb.done(restored, err);
+            }
+        });
+    }
+
+    static String maskMarkdown(String s, java.util.List<String> blocks) {
+        s = protect(s, "(?s)```.*?```|~~~.*?~~~", blocks);
+        s = protect(s, "`[^`\n]*`", blocks);
+        s = protect(s, "!\\[[^\\]]*\\]\\([^)]*\\)", blocks);
+        s = protect(s, "<[^>]+>", blocks);
+        s = protect(s, "\\[[^\\]]*\\]\\([^)]*\\)", blocks);
+        return s;
+    }
+
+    static String protect(String s, String regex, java.util.List<String> blocks) {
+        try {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile(regex).matcher(s);
+            StringBuffer sb = new StringBuffer();
+            while (m.find()) {
+                int idx = blocks.size();
+                blocks.add(m.group());
+                m.appendReplacement(sb, java.util.regex.Matcher.quoteReplacement("[[MD" + idx + "]]"));
+            }
+            m.appendTail(sb);
+            return sb.toString();
+        } catch (Exception e) {
+            return s;
+        }
+    }
+
+    static String restoreMarkdown(String zh, java.util.List<String> blocks) {
+        try {
+            java.util.regex.Matcher m = java.util.regex.Pattern
+                    .compile("\\[\\[\\s*MD\\s*(\\d+)\\s*\\]\\]",
+                            java.util.regex.Pattern.CASE_INSENSITIVE).matcher(zh);
+            boolean[] used = new boolean[blocks.size()];
+            StringBuffer sb = new StringBuffer();
+            while (m.find()) {
+                int idx = Integer.parseInt(m.group(1));
+                if (idx < 0 || idx >= blocks.size()) return null;
+                used[idx] = true;
+                m.appendReplacement(sb, java.util.regex.Matcher.quoteReplacement(blocks.get(idx)));
+            }
+            m.appendTail(sb);
+            // 占位符必须全部还原，避免翻译模型吞掉代码块或图片导致内容缺失
+            for (boolean u : used) if (!u) return null;
+            return sb.toString();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     public static void zh(final Context c, final String src, final Cb cb) {
         if (src == null || src.trim().isEmpty()) {
             cb.done(src == null ? "" : src, null);

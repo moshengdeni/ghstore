@@ -68,10 +68,12 @@ public class SearchActivity extends Activity {
     boolean hasMore = true, loadingPage = false, ticking = false;
 
     int fStars = 0, fDays = 0, emptyPages = 0, listGen = 0;
+    int fSortIdx = 0, fOrderIdx = 0;
     String fLang = "", fPlatform = "";
     boolean filterOpen = false;
-    TextView filterToggle;
-    LinearLayout filterPanel;
+    TextView filterToggle, sortBtn;
+    LinearLayout filterPanel, sortPanel, groupParent;
+    boolean sortOpen = false;
     String sig = "";
     String footMsg = "";
     int footState = 0;
@@ -154,13 +156,13 @@ public class SearchActivity extends Activity {
         searchRow.setGravity(Gravity.CENTER_VERTICAL);
         searchRow.setPadding(dp(16), dp(8), dp(16), dp(4));
         search = new EditText(this);
-        search.setHint("输入仓库或项目名称");
+        search.setHint("搜索项目名、简介、主题或 README");
         search.setHintTextColor(SUB);
         search.setTextColor(TXT);
         search.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         search.setSingleLine(true);
         search.setText(query);
-        search.setPadding(dp(16), dp(9), dp(16), dp(9));
+        search.setPadding(dp(16), dp(10), dp(16), dp(10));
         search.setBackground(pill(CARD, LINE));
         search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
         search.setInputType(InputType.TYPE_CLASS_TEXT);
@@ -198,8 +200,8 @@ public class SearchActivity extends Activity {
         filterBar.setPadding(dp(16), dp(2), dp(16), dp(2));
         TextView downBtn = tv("下载", 12, SUB, false);
         downBtn.setGravity(Gravity.CENTER);
-        downBtn.setMinWidth(dp(76));
-        downBtn.setPadding(dp(12), dp(7), dp(12), dp(7));
+        downBtn.setSingleLine(true);
+        downBtn.setPadding(0, 0, 0, 0);
         downBtn.setBackground(pill(CARD, LINE));
         PressFx.attach(downBtn);
         downBtn.setOnClickListener(new View.OnClickListener() {
@@ -212,13 +214,27 @@ public class SearchActivity extends Activity {
                 overridePendingTransition(0, 0);
             }
         });
-        filterBar.addView(downBtn);
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(66), dp(32));
+        filterBar.addView(downBtn, dlp);
         View fspace = new View(this);
         filterBar.addView(fspace, new LinearLayout.LayoutParams(0, dp(1), 1f));
+        sortBtn = tv("排序 ▾", 12, SUB, false);
+        sortBtn.setGravity(Gravity.CENTER);
+        sortBtn.setSingleLine(true);
+        sortBtn.setPadding(0, 0, 0, 0);
+        sortBtn.setBackground(pill(CARD, LINE));
+        PressFx.attach(sortBtn);
+        sortBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { toggleSort(); }
+        });
+        LinearLayout.LayoutParams sblp = new LinearLayout.LayoutParams(dp(66), dp(32));
+        sblp.rightMargin = dp(8);
+        filterBar.addView(sortBtn, sblp);
+        updateSortBtn();
         filterToggle = tv("筛选 ▾", 12, SUB, false);
         filterToggle.setGravity(Gravity.CENTER);
-        filterToggle.setMinWidth(dp(76));
-        filterToggle.setPadding(dp(12), dp(7), dp(12), dp(7));
+        filterToggle.setSingleLine(true);
+        filterToggle.setPadding(0, 0, 0, 0);
         filterToggle.setBackground(pill(CARD, LINE));
         PressFx.attach(filterToggle);
         filterToggle.setOnClickListener(new View.OnClickListener() {
@@ -226,7 +242,7 @@ public class SearchActivity extends Activity {
                 toggleFilter();
             }
         });
-        filterBar.addView(filterToggle);
+        filterBar.addView(filterToggle, new LinearLayout.LayoutParams(dp(66), dp(32)));
         root.addView(filterBar, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
@@ -237,6 +253,13 @@ public class SearchActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, 0));
         buildFilterPanel();
 
+        sortPanel = new LinearLayout(this);
+        sortPanel.setOrientation(LinearLayout.VERTICAL);
+        sortPanel.setVisibility(View.GONE);
+        root.addView(sortPanel, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0));
+        buildSortPanel();
+
         scroll = new PullScrollView(this);
         scroll.setOnRefreshListener(new PullScrollView.OnRefresh() {
             public void onRefresh() {
@@ -246,7 +269,8 @@ public class SearchActivity extends Activity {
         });
         listBox = scroll.getContent();
         listBox.setOrientation(LinearLayout.VERTICAL);
-        listBox.setPadding(dp(12), dp(2), dp(12), dp(28));
+        listBox.setPadding(dp(Design.SPACE_16), dp(Design.SPACE_4),
+                dp(Design.SPACE_16), dp(Design.SPACE_24));
         FrameLayout listWrap = new FrameLayout(this);
         listWrap.addView(scroll, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
@@ -335,6 +359,7 @@ public class SearchActivity extends Activity {
 
     void toggleFilter() {
         if (filterPanel == null) return;
+        if (!filterOpen && sortOpen) toggleSort();
         int w = filterPanel.getWidth();
         if (w <= 0) w = getResources().getDisplayMetrics().widthPixels;
         if (!filterOpen) {
@@ -403,13 +428,89 @@ public class SearchActivity extends Activity {
                 new int[]{0, 30, 365}, 2);
     }
 
+    void buildSortPanel() {
+        if (sortPanel == null) return;
+        sortPanel.removeAllViews();
+        sortPanel.setPadding(dp(16), dp(2), dp(16), dp(8));
+        groupParent = sortPanel;
+        filterGroup("排序方式",
+                new String[]{"最佳匹配", "最多星标", "最多 Fork", "最近更新", "最近发布"},
+                null, 4);
+        if (fSortIdx > 0) {
+            filterGroup("顺序", new String[]{"降序", "升序"}, new int[]{0, 1}, 5);
+        }
+        groupParent = null;
+    }
+
+    void toggleSort() {
+        if (sortPanel == null) return;
+        if (!sortOpen && filterOpen) toggleFilter();
+        int w = sortPanel.getWidth();
+        if (w <= 0) w = getResources().getDisplayMetrics().widthPixels;
+        if (!sortOpen) {
+            sortOpen = true;
+            sortPanel.setVisibility(View.VISIBLE);
+            sortPanel.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            final int target = sortPanel.getMeasuredHeight();
+            sortPanel.getLayoutParams().height = 0;
+            sortPanel.requestLayout();
+            ValueAnimator va = ValueAnimator.ofInt(0, target);
+            va.setDuration(220);
+            va.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                public void onAnimationUpdate(ValueAnimator a) {
+                    sortPanel.getLayoutParams().height = (Integer) a.getAnimatedValue();
+                    sortPanel.requestLayout();
+                }
+            });
+            va.addListener(new AnimatorListenerAdapter() {
+                @Override
+                public void onAnimationEnd(Animator a) {
+                    sortPanel.getLayoutParams().height = LinearLayout.LayoutParams.WRAP_CONTENT;
+                    sortPanel.requestLayout();
+                }
+            });
+            va.start();
+        } else {
+            sortOpen = false;
+            final int start = sortPanel.getHeight();
+            ValueAnimator va = ValueAnimator.ofInt(start, 0);
+            va.setDuration(180);
+            va.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                public void onAnimationUpdate(ValueAnimator a) {
+                    sortPanel.getLayoutParams().height = (Integer) a.getAnimatedValue();
+                    sortPanel.requestLayout();
+                }
+            });
+            va.addListener(new AnimatorListenerAdapter() {
+                @Override
+                public void onAnimationEnd(Animator a) {
+                    sortPanel.getLayoutParams().height = 0;
+                    sortPanel.setVisibility(View.GONE);
+                    sortPanel.requestLayout();
+                }
+            });
+            va.start();
+        }
+        updateSortBtn();
+    }
+
+    String sortKey() {
+        if (fSortIdx == 1) return "stars";
+        if (fSortIdx == 2) return "forks";
+        if (fSortIdx >= 3) return "updated";
+        return "";
+    }
+
+    String orderKey() { return fOrderIdx == 1 ? "asc" : "desc"; }
+
     void filterGroup(String label, String[] labels, final int[] values, final int kind) {
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         clp.topMargin = dp(6);
-        filterPanel.addView(col, clp);
+        (groupParent != null ? groupParent : filterPanel).addView(col, clp);
         col.addView(tv(label, 11, DIM, false));
         HorizontalScrollView hs = new HorizontalScrollView(this);
         hs.setHorizontalScrollBarEnabled(false);
@@ -421,18 +522,23 @@ public class SearchActivity extends Activity {
             if (kind == 0) on = fStars == values[i];
             else if (kind == 1) on = (i == 0 ? fLang.isEmpty() : fLang.equalsIgnoreCase(labels[i]));
             else if (kind == 2) on = fDays == values[i];
+            else if (kind == 4) on = fSortIdx == i;
+            else if (kind == 5) on = fOrderIdx == i;
             else on = (i == 0 ? fPlatform.isEmpty() : fPlatform.equals(labels[i]));
-            TextView chip = tv(labels[i], 12, on ? ONACC : SUB, on);
-            chip.setPadding(dp(12), dp(5), dp(12), dp(5));
-            chip.setBackground(on ? pill(ACC, 0) : pill(CARD, LINE));
+            TextView chip = tv(labels[i], 12, on ? ACC : SUB, on);
+            chip.setPadding(dp(12), dp(6), dp(12), dp(6));
+            chip.setBackground(on ? pill(Glass.wash(ACC), 0) : pill(CARD, LINE));
             PressFx.attach(chip);
             chip.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) {
                     if (kind == 0) fStars = values[idx];
                     else if (kind == 1) fLang = idx == 0 ? "" : labels[idx];
                     else if (kind == 2) fDays = values[idx];
+                    else if (kind == 4) fSortIdx = idx;
+                    else if (kind == 5) fOrderIdx = idx;
                     else fPlatform = idx == 0 ? "" : labels[idx];
-                    buildFilterPanel();
+                    if (kind == 4 || kind == 5) buildSortPanel();
+                    else buildFilterPanel();
                     applyFilters();
                 }
             });
@@ -447,7 +553,8 @@ public class SearchActivity extends Activity {
     }
 
     boolean hasActiveFilter() {
-        return fStars > 0 || !fLang.isEmpty() || !fPlatform.isEmpty() || fDays > 0;
+        return fStars > 0 || !fLang.isEmpty() || !fPlatform.isEmpty() || fDays > 0
+                || fSortIdx > 0 || fOrderIdx > 0;
     }
 
     boolean passFilter(Gh.Repo r) {
@@ -503,8 +610,14 @@ public class SearchActivity extends Activity {
     }
 
     void applyFilters() {
+        updateSortBtn();
         resetList();
         loadPage();
+    }
+
+    void updateSortBtn() {
+        if (sortBtn == null) return;
+        sortBtn.setText(sortOpen ? "排序 ▴" : "排序 ▾");
     }
 
     void doSearch() {
@@ -567,17 +680,33 @@ public class SearchActivity extends Activity {
         if (foot == null) return;
         foot.setVisibility(View.VISIBLE);
         foot.removeAllViews();
+        foot.setOrientation(LinearLayout.HORIZONTAL);
+        foot.setGravity(Gravity.CENTER);
+        foot.setPadding(0, 0, 0, 0);
         if (state == 0) {
+            boolean empty = items.isEmpty();
             ProgressBar pb = new ProgressBar(this);
             pb.setIndeterminate(true);
             try {
-                pb.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(SUB));
+                pb.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(empty ? ACC : SUB));
             } catch (Exception ignore) {
             }
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(20), dp(20));
-            lp.rightMargin = dp(8);
-            foot.addView(pb, lp);
-            foot.addView(tv(msg, 12, SUB, false));
+            if (empty) {
+                // 列表为空时在内容区居中显示较大的加载动画，等待过程更明显
+                foot.setOrientation(LinearLayout.VERTICAL);
+                foot.setPadding(0, dp(40), 0, dp(40));
+                foot.addView(pb, new LinearLayout.LayoutParams(dp(34), dp(34)));
+                TextView tvMsg = tv(msg, 13, SUB, false);
+                LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                mlp.topMargin = dp(12);
+                foot.addView(tvMsg, mlp);
+            } else {
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(20), dp(20));
+                lp.rightMargin = dp(8);
+                foot.addView(pb, lp);
+                foot.addView(tv(msg, 12, SUB, false));
+            }
         } else if (state == 1) {
             foot.addView(tv(msg, 12, DIM, false));
         } else {
@@ -599,9 +728,11 @@ public class SearchActivity extends Activity {
         final int next = page + 1;
         final String q = query;
         final int gen = listGen;
-        // 缓存优先：先把上次的搜索结果立即显示出来
+
+        // 缓存优先：先把上次的搜索结果立即显示出来（不等待网络）
         if (!q.matches("^[\\w.-]+/[\\w.-]+$")) {
-            List<Gh.Repo> cached = Gh.cachedSearch(this, q, next, 20);
+            List<Gh.Repo> cached = Gh.cachedSearch(this, q, next, 20,
+                    sortKey(), orderKey(), fLang, fStars, fDays);
             if (cached != null) {
                 for (Gh.Repo r : cached) {
                     if (!passFilter(r)) continue;
@@ -615,12 +746,50 @@ public class SearchActivity extends Activity {
                 }
             }
         }
+
+        final java.util.concurrent.atomic.AtomicBoolean fullDone =
+                new java.util.concurrent.atomic.AtomicBoolean(false);
+        final boolean exactRepo = q.matches("^[\\w.-]+/[\\w.-]+$");
+        // 3 秒内没有加载出结果时，先用 10 条小请求把前 10 个结果尽快给用户；满结果返回后继续补齐
+        final Runnable fallback = new Runnable() {
+            public void run() {
+                if (gen != listGen || fullDone.get() || !loadingPage || !items.isEmpty()) return;
+                pool.execute(new Runnable() {
+                    public void run() {
+                        List<Gh.Repo> first = null;
+                        try {
+                            first = Gh.search(SearchActivity.this, q, 1, 10,
+                                    sortKey(), orderKey(), fLang, fStars, fDays);
+                        } catch (Exception ignore) {
+                        }
+                        final List<Gh.Repo> ff = first;
+                        ui.post(new Runnable() {
+                            public void run() {
+                                if (gen != listGen || ff == null || ff.isEmpty()) return;
+                                // 完整结果可能已经先到，避免重复追加
+                                int before = items.size();
+                                cardAnim = 0;
+                                for (Gh.Repo r : ff) {
+                                    if (!passFilter(r)) continue;
+                                    if (containsFull(r.full)) continue;
+                                    items.add(r);
+                                    addCard(r, 0);
+                                }
+                                if (items.size() > before) setFoot(0, "正在继续加载更多…");
+                            }
+                        });
+                    }
+                });
+            }
+        };
+        if (next == 1 && !exactRepo) ui.postDelayed(fallback, 3000);
+
         pool.execute(new Runnable() {
             public void run() {
                 List<Gh.Repo> list = null;
                 String err = null;
                 try {
-                    if (q.matches("^[\\w.-]+/[\\w.-]+$")) {
+                    if (exactRepo) {
                         List<Gh.Repo> one = new ArrayList<Gh.Repo>();
                         Gh.Repo r = new Gh.Repo();
                         r.full = q;
@@ -631,15 +800,19 @@ public class SearchActivity extends Activity {
                         one.add(r);
                         list = one;
                     } else {
-                        list = Gh.search(SearchActivity.this, q, next, 20);
+                        // 直接请求完整一页（20 条）：如果能在 3 秒内返回就一次性全部显示，不再分段等待
+                        list = Gh.search(SearchActivity.this, q, next, 20,
+                                sortKey(), orderKey(), fLang, fStars, fDays);
                     }
                 } catch (Exception e) {
                     err = e.getMessage() == null ? "搜索失败" : e.getMessage();
                 }
+                fullDone.set(true);
                 final List<Gh.Repo> out = list;
                 final String e2 = err;
                 ui.post(new Runnable() {
                     public void run() {
+                        if (next == 1 && !exactRepo) ui.removeCallbacks(fallback);
                         if (gen != listGen) return;
                         loadingPage = false;
                         if (e2 != null) {
@@ -663,7 +836,6 @@ public class SearchActivity extends Activity {
                             hasMore = false;
                         }
                         if (hasMore && added == 0 && hasActiveFilter()) {
-                            // 本页全被筛选条件滤掉：自动继续翻页（最多连续 6 页）后判定结束
                             if (emptyPages < 6) {
                                 emptyPages++;
                                 setFoot(0, "加载中…");
@@ -703,15 +875,63 @@ public class SearchActivity extends Activity {
         ui.post(new Runnable() {
             public void run() {
                 if (!progTicking) return;
-                java.util.Map<String, DlProgress.Row> act = DlProgress.activeByRepo(SearchActivity.this);
+                java.util.Map<String, DlProgress.Row> latest = DlProgress.latestByRepo(SearchActivity.this);
                 for (RepoCard c : cardList) {
-                    DlProgress.Row r = act.get(c.full);
-                    if (r != null) {
+                    String btnTxt = c.dlBtn.getText().toString();
+                    if ("准备中".equals(btnTxt) || "解压中…".equals(btnTxt)) continue;
+                    // 其它页面刚开始测速选通道：本页卡片也显示“准备中”
+                    if (DlProgress.isPreparing(c.full)) {
+                        c.extPrep = true;
+                        c.dlBtn.setText("准备中");
+                        if (c.status != null) {
+                            c.status.setVisibility(View.VISIBLE);
+                            c.status.setTextColor(SUB);
+                            c.status.setText("检测最快通道…");
+                        }
+                        continue;
+                    }
+                    if (c.extPrep) {
+                        c.extPrep = false;
+                        c.dlBtn.setText("↓  下载");
+                        if (c.status != null) c.status.setVisibility(View.GONE);
+                    }
+                    DlProgress.Row r = latest.get(c.full);
+                    if (r != null && r.active()) {
                         c.extActive = true;
                         c.dlBtn.setText(r.pct() + "%");
+                        if (c.status != null) {
+                            c.status.setVisibility(View.VISIBLE);
+                            c.status.setTextColor(SUB);
+                            c.status.setText("下载中：" + r.title + "  " + r.pct() + "%");
+                        }
+                    } else if (r != null && r.status == android.app.DownloadManager.STATUS_SUCCESSFUL) {
+                        File f = Prefs.apkFile(SearchActivity.this, r.title);
+                        if (f.exists() && f.length() > 0) {
+                            Gh.Asset a = new Gh.Asset();
+                            a.name = r.title;
+                            String ln = r.title == null ? "" : r.title.toLowerCase();
+                            int kind = 3;
+                            if (ln.endsWith(".apk")) kind = 1;
+                            else if (ln.endsWith(".zip")) kind = 2;
+                            a.kind = kind;
+                            c.curAsset = a;
+                            c.dlBtn.setText(kind == 2 ? "解压" : (kind == 1 ? "安装" : "打开"));
+                            if (c.status != null) {
+                                c.status.setVisibility(View.VISIBLE);
+                                c.status.setTextColor(OK);
+                                c.status.setText("已下载 " + r.title);
+                            }
+                            c.extActive = false;
+                        } else if (c.extActive) {
+                            c.dlBtn.setText("↓  下载");
+                            c.extActive = false;
+                        }
                     } else {
                         if (c.extActive && c.dlBtn.getText().toString().endsWith("%")) {
                             c.dlBtn.setText("↓  下载");
+                            if (c.status != null && c.status.getText().toString().startsWith("下载中")) {
+                                c.status.setVisibility(View.GONE);
+                            }
                         }
                         c.extActive = false;
                     }
@@ -755,7 +975,7 @@ public class SearchActivity extends Activity {
         Gh.Asset curAsset;
         String curVersion;
         int curChannel, curTry;
-        boolean extActive = false;
+        boolean extActive = false, extPrep = false;
     }
 
     void addCard(final Gh.Repo r, int rankNo) {
@@ -769,7 +989,7 @@ public class SearchActivity extends Activity {
         }
         c.box = new LinearLayout(this);
         c.box.setOrientation(LinearLayout.VERTICAL);
-        c.box.setPadding(dp(15), dp(13), dp(15), dp(12));
+        c.box.setPadding(dp(16), dp(12), dp(16), dp(12));
         c.box.setBackground(round(CARD, LINE, 18));
 
         LinearLayout head = new LinearLayout(this);
@@ -796,12 +1016,16 @@ public class SearchActivity extends Activity {
         String sub = r.desc == null ? "" : r.desc;
         c.desc = tv(sub.isEmpty() ? "（没有简介）" : sub, 12, SUB, false);
         c.desc.setPadding(0, dp(5), 0, 0);
+        c.desc.setSingleLine(false);
+        c.desc.setMinLines(2);
+        c.desc.setMaxLines(2);
+        c.desc.setEllipsize(TextUtils.TruncateAt.END);
         c.box.addView(c.desc);
 
-        c.dlBtn = tv("↓  下载", 14, ONACC, true);
+        c.dlBtn = tv("↓  下载", 14, ACC, true);
         c.dlBtn.setGravity(Gravity.CENTER);
         c.dlBtn.setPadding(dp(10), dp(11), dp(10), dp(11));
-        c.dlBtn.setBackground(round(ACC, 0, 14));
+        c.dlBtn.setBackground(round(Glass.wash(ACC), 0, 16));
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         dlp.topMargin = dp(11);
@@ -829,7 +1053,7 @@ public class SearchActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        wlp.bottomMargin = dp(10);
+        wlp.bottomMargin = dp(12);
         c.wrap.setLayoutParams(wlp);
         int idx = cardAnim++;
         if (uiReady) {
@@ -852,6 +1076,23 @@ public class SearchActivity extends Activity {
     }
 
     void onDownloadButton(final RepoCard c) {
+        String btnTxt = c.dlBtn == null ? "" : c.dlBtn.getText().toString();
+        boolean preparing = DlProgress.isPreparing(c.full) || "准备中".equals(btnTxt);
+        boolean active = DlProgress.activeByRepo(this).containsKey(c.full)
+                || btnTxt.endsWith("%") || (c.extActive && btnTxt.endsWith("%"));
+        if (preparing || active) {
+            Downloader.cancel(this, c.full);
+            c.extPrep = false;
+            c.extActive = false;
+            c.dlBtn.setEnabled(true);
+            c.dlBtn.setText("↓  下载");
+            if (c.status != null) {
+                c.status.setVisibility(View.VISIBLE);
+                c.status.setTextColor(SUB);
+                c.status.setText("已取消下载");
+            }
+            return;
+        }
         if (c.curAsset != null) {
             File f = Prefs.apkFile(this, c.curAsset.name);
             if (f.exists() && f.length() > 0) {
@@ -876,12 +1117,14 @@ public class SearchActivity extends Activity {
         c.status.setTextColor(SUB);
         c.status.setText("检测最快通道…");
         c.dlBtn.setText("准备中");
+        c.dlBtn.setEnabled(false);
         Downloader.start(this, c.full, version, a, new Downloader.StartCb() {
             public void onStart(long id, int ch) {
                 active.put(id, c);
                 activeAsset.put(id, a.name);
                 activeTry.put(id, 0);
                 activeChan.put(id, ch);
+                c.dlBtn.setEnabled(true);
                 c.status.setTextColor(SUB);
                 c.status.setText("通道 " + Net.DL_NAMES[ch] + "  下载中 " + a.name);
                 c.dlBtn.setText("0%");
@@ -889,8 +1132,14 @@ public class SearchActivity extends Activity {
             }
 
             public void onErr(String msg) {
-                c.status.setTextColor(ERR);
-                c.status.setText("下载失败：" + msg);
+                c.dlBtn.setEnabled(true);
+                if ("已取消".equals(msg)) {
+                    c.status.setTextColor(SUB);
+                    c.status.setText("已取消下载");
+                } else {
+                    c.status.setTextColor(ERR);
+                    c.status.setText("下载失败：" + msg);
+                }
                 c.dlBtn.setText("↓  下载");
             }
         });
@@ -946,11 +1195,13 @@ public class SearchActivity extends Activity {
                 int k = 0;
                 for (Long id : active.keySet()) ids[k++] = id;
                 Cursor cur = null;
+                java.util.HashSet<Long> foundIds = new java.util.HashSet<Long>();
                 try {
                     cur = dm.query(new DownloadManager.Query().setFilterById(ids));
                     if (cur != null) {
                         while (cur.moveToNext()) {
                             long id = cur.getLong(cur.getColumnIndexOrThrow(DownloadManager.COLUMN_ID));
+                            foundIds.add(id);
                             int st = cur.getInt(cur.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
                             long done = cur.getLong(cur.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR));
                             long total = cur.getLong(cur.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES));
@@ -993,6 +1244,22 @@ public class SearchActivity extends Activity {
                 } catch (Exception ignore) {
                 } finally {
                     if (cur != null) cur.close();
+                }
+                // 用户取消后系统下载记录被删除：清掉本地映射并恢复按钮
+                for (Long aid : new ArrayList<Long>(active.keySet())) {
+                    if (foundIds.contains(aid)) continue;
+                    RepoCard gc = active.remove(aid);
+                    activeAsset.remove(aid);
+                    activeTry.remove(aid);
+                    activeChan.remove(aid);
+                    if (gc != null && gc.dlBtn != null) {
+                        String gt = gc.dlBtn.getText().toString();
+                        if (gt.endsWith("%") || "准备中".equals(gt)) gc.dlBtn.setText("↓  下载");
+                        if (gc.status != null) {
+                            gc.status.setTextColor(SUB);
+                            gc.status.setText("已取消下载");
+                        }
+                    }
                 }
                 if (active.isEmpty()) {
                     ticking = false;

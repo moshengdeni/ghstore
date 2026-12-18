@@ -97,7 +97,7 @@ public class FavoritesActivity extends Activity implements Dock.Host {
         sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
         listBox = new LinearLayout(this);
         listBox.setOrientation(LinearLayout.VERTICAL);
-        listBox.setPadding(dp(14), dp(4), dp(14), dp(104));
+        listBox.setPadding(dp(16), dp(4), dp(16), dp(104));
         sv.addView(listBox, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         content.addView(sv, new FrameLayout.LayoutParams(
@@ -137,9 +137,10 @@ public class FavoritesActivity extends Activity implements Dock.Host {
         int d = Nav.pendingEnterDir;
         if (d == 0 || root == null) return;
         Nav.pendingEnterDir = 0;
-        float w = getResources().getDisplayMetrics().widthPixels;
-        root.setTranslationX(d * w);
-        root.animate().translationX(0).setDuration(200).start();
+        root.setTranslationX(dp(24) * d);
+        root.setAlpha(0.94f);
+        root.animate().translationX(0f).alpha(1f).setDuration(220)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
     }
 
     @Override
@@ -265,12 +266,16 @@ public class FavoritesActivity extends Activity implements Dock.Host {
         if (d == null || d.isEmpty()) d = Preset.descOf(full);
         TextView desc = tv(d == null || d.isEmpty() ? "（没有简介）" : d, 12, SUB, false);
         desc.setPadding(0, dp(5), 0, 0);
+        desc.setSingleLine(false);
+        desc.setMinLines(2);
+        desc.setMaxLines(2);
+        desc.setEllipsize(TextUtils.TruncateAt.END);
         box.addView(desc);
 
-        final TextView dl = tv("↓  下载文件", 14, ONACC, true);
+        final TextView dl = tv("↓  下载文件", 14, ACC, true);
         dl.setGravity(Gravity.CENTER);
         dl.setPadding(dp(10), dp(11), dp(10), dp(11));
-        dl.setBackground(round(ACC, 0, 14));
+        dl.setBackground(round(Glass.wash(ACC), 0, 16));
         PressFx.attach(dl);
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -320,7 +325,7 @@ public class FavoritesActivity extends Activity implements Dock.Host {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        wlp.bottomMargin = dp(10);
+        wlp.bottomMargin = dp(12);
         int idx = cardAnim++;
         float f = Math.min(1f, idx / 8f);
         f = f * f * (3f - 2f * f);

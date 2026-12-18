@@ -157,9 +157,10 @@ public class MainActivity extends Activity implements Dock.Host {
         int d = Nav.pendingEnterDir;
         if (d == 0 || root == null) return;
         Nav.pendingEnterDir = 0;
-        float w = getResources().getDisplayMetrics().widthPixels;
-        root.setTranslationX(d * w);
-        root.animate().translationX(0).setDuration(200).start();
+        root.setTranslationX(dp(24) * d);
+        root.setAlpha(0.94f);
+        root.animate().translationX(0f).alpha(1f).setDuration(220)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
     }
 
     float cardFactor(int idx) {
@@ -289,12 +290,12 @@ public class MainActivity extends Activity implements Dock.Host {
         searchRow.setPadding(dp(16), dp(14), dp(16), dp(4));
 
         search = new EditText(this);
-        search.setHint("输入仓库或项目名称");
+        search.setHint("搜索项目名、简介、主题或 README");
         search.setHintTextColor(SUB);
         search.setTextColor(TXT);
         search.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         search.setSingleLine(true);
-        search.setPadding(dp(16), dp(9), dp(16), dp(9));
+        search.setPadding(dp(16), dp(10), dp(16), dp(10));
         search.setBackground(pill(CARD, LINE));
         search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
         search.setInputType(InputType.TYPE_CLASS_TEXT);
@@ -420,7 +421,7 @@ public class MainActivity extends Activity implements Dock.Host {
         });
         listBox = scroll.getContent();
         listBox.setOrientation(LinearLayout.VERTICAL);
-        listBox.setPadding(dp(12), dp(4), dp(12), dp(104));
+        listBox.setPadding(dp(16), dp(4), dp(16), dp(104));
 
         final View[] fadeRef = new View[1];
         if (Build.VERSION.SDK_INT >= 23) {
@@ -542,15 +543,64 @@ public class MainActivity extends Activity implements Dock.Host {
         ui.post(new Runnable() {
             public void run() {
                 if (!progTicking) return;
-                java.util.Map<String, DlProgress.Row> act = DlProgress.activeByRepo(MainActivity.this);
+                java.util.Map<String, DlProgress.Row> latest = DlProgress.latestByRepo(MainActivity.this);
                 for (RepoCard c : cardList) {
-                    DlProgress.Row r = act.get(c.full);
-                    if (r != null) {
+                    String btnTxt = c.dlBtn.getText().toString();
+                    if ("准备中".equals(btnTxt) || "解压中…".equals(btnTxt)) continue;
+                    // 其它页面刚开始测速选通道：本页卡片也显示“准备中”
+                    if (DlProgress.isPreparing(c.full)) {
+                        c.extPrep = true;
+                        c.dlBtn.setText("准备中");
+                        if (c.status != null) {
+                            c.status.setVisibility(View.VISIBLE);
+                            c.status.setTextColor(SUB);
+                            c.status.setText("检测最快通道…");
+                        }
+                        continue;
+                    }
+                    if (c.extPrep) {
+                        c.extPrep = false;
+                        c.dlBtn.setText("↓  下载");
+                        if (c.status != null) c.status.setVisibility(View.GONE);
+                    }
+                    DlProgress.Row r = latest.get(c.full);
+                    if (r != null && r.active()) {
+                        // 别的页面（详情页等）发起的下载：这里也同步显示进度
                         c.extActive = true;
                         c.dlBtn.setText(r.pct() + "%");
+                        if (!"准备中".equals(c.dlBtn.getText().toString()) && c.status != null) {
+                            c.status.setVisibility(View.VISIBLE);
+                            c.status.setTextColor(SUB);
+                            c.status.setText("下载中：" + r.title + "  " + r.pct() + "%");
+                        }
+                    } else if (r != null && r.status == android.app.DownloadManager.STATUS_SUCCESSFUL) {
+                        File f = Prefs.apkFile(MainActivity.this, r.title);
+                        if (f.exists() && f.length() > 0) {
+                            Gh.Asset a = new Gh.Asset();
+                            a.name = r.title;
+                            String ln = r.title == null ? "" : r.title.toLowerCase();
+                            int kind = 3;
+                            if (ln.endsWith(".apk")) kind = 1;
+                            else if (ln.endsWith(".zip")) kind = 2;
+                            a.kind = kind;
+                            c.curAsset = a;
+                            c.dlBtn.setText(kind == 2 ? "解压" : (kind == 1 ? "安装" : "打开"));
+                            if (c.status != null) {
+                                c.status.setVisibility(View.VISIBLE);
+                                c.status.setTextColor(OK);
+                                c.status.setText("已下载 " + r.title);
+                            }
+                            c.extActive = false;
+                        } else if (c.extActive) {
+                            c.dlBtn.setText("↓  下载");
+                            c.extActive = false;
+                        }
                     } else {
                         if (c.extActive && c.dlBtn.getText().toString().endsWith("%")) {
                             c.dlBtn.setText("↓  下载");
+                            if (c.status != null && c.status.getText().toString().startsWith("下载中")) {
+                                c.status.setVisibility(View.GONE);
+                            }
                         }
                         c.extActive = false;
                     }
@@ -668,9 +718,9 @@ public class MainActivity extends Activity implements Dock.Host {
             else if (kind == 1) on = (i == 0 ? fLang.isEmpty() : fLang.equalsIgnoreCase(labels[i]));
             else if (kind == 2) on = fDays == values[i];
             else on = (i == 0 ? fPlatform.isEmpty() : fPlatform.equals(labels[i]));
-            TextView chip = tv(labels[i], 12, on ? ONACC : SUB, on);
-            chip.setPadding(dp(12), dp(5), dp(12), dp(5));
-            chip.setBackground(on ? pill(ACC, 0) : pill(CARD, LINE));
+            TextView chip = tv(labels[i], 12, on ? ACC : SUB, on);
+            chip.setPadding(dp(12), dp(6), dp(12), dp(6));
+            chip.setBackground(on ? pill(Glass.wash(ACC), 0) : pill(CARD, LINE));
             PressFx.attach(chip);
             chip.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) {
@@ -760,9 +810,9 @@ public class MainActivity extends Activity implements Dock.Host {
 
     void addTabChip(String label, final int t) {
         boolean on = tab == t;
-        TextView chip = tv(label, 13, on ? ONACC : SUB, on);
-        chip.setPadding(dp(16), dp(7), dp(16), dp(7));
-        chip.setBackground(on ? pill(ACC, 0) : pill(CARD, LINE));
+        TextView chip = tv(label, 13, on ? ACC : SUB, on);
+        chip.setPadding(dp(16), dp(8), dp(16), dp(8));
+        chip.setBackground(on ? pill(Glass.wash(ACC), 0) : pill(CARD, LINE));
         PressFx.attach(chip);
         chip.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
@@ -1040,7 +1090,7 @@ public class MainActivity extends Activity implements Dock.Host {
         Gh.Asset curAsset;
         String curVersion;
         int curChannel, curTry;
-        boolean extActive = false;
+        boolean extActive = false, extPrep = false;
     }
 
     void addCard(final Gh.Repo r, int rankNo) {
@@ -1086,12 +1136,16 @@ public class MainActivity extends Activity implements Dock.Host {
         String sub = r.desc == null ? "" : r.desc;
         c.desc = tv(sub.isEmpty() ? "（没有简介）" : sub, 12, SUB, false);
         c.desc.setPadding(0, dp(5), 0, 0);
+        c.desc.setSingleLine(false);
+        c.desc.setMinLines(2);
+        c.desc.setMaxLines(2);
+        c.desc.setEllipsize(TextUtils.TruncateAt.END);
         c.box.addView(c.desc);
 
-        c.dlBtn = tv("↓  下载", 14, ONACC, true);
+        c.dlBtn = tv("↓  下载", 14, ACC, true);
         c.dlBtn.setGravity(Gravity.CENTER);
         c.dlBtn.setPadding(dp(10), dp(11), dp(10), dp(11));
-        c.dlBtn.setBackground(round(ACC, 0, 16));
+        c.dlBtn.setBackground(round(Glass.wash(ACC), 0, 16));
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         dlp.topMargin = dp(11);
@@ -1176,6 +1230,23 @@ public class MainActivity extends Activity implements Dock.Host {
     }
 
     void onDownloadButton(final RepoCard c) {
+        String btnTxt = c.dlBtn == null ? "" : c.dlBtn.getText().toString();
+        boolean preparing = DlProgress.isPreparing(c.full) || "准备中".equals(btnTxt);
+        boolean active = DlProgress.activeByRepo(this).containsKey(c.full)
+                || btnTxt.endsWith("%") || (c.extActive && btnTxt.endsWith("%"));
+        if (preparing || active) {
+            Downloader.cancel(this, c.full);
+            c.extPrep = false;
+            c.extActive = false;
+            c.dlBtn.setEnabled(true);
+            c.dlBtn.setText("↓  下载");
+            if (c.status != null) {
+                c.status.setVisibility(View.VISIBLE);
+                c.status.setTextColor(SUB);
+                c.status.setText("已取消下载");
+            }
+            return;
+        }
         if (c.curAsset != null) {
             File f = Prefs.apkFile(this, c.curAsset.name);
             if (f.exists() && f.length() > 0) {
@@ -1274,11 +1345,13 @@ public class MainActivity extends Activity implements Dock.Host {
                 int k = 0;
                 for (Long id : active.keySet()) ids[k++] = id;
                 Cursor cur = null;
+                java.util.HashSet<Long> foundIds = new java.util.HashSet<Long>();
                 try {
                     cur = dm.query(new DownloadManager.Query().setFilterById(ids));
                     if (cur != null) {
                         while (cur.moveToNext()) {
                             long id = cur.getLong(cur.getColumnIndexOrThrow(DownloadManager.COLUMN_ID));
+                            foundIds.add(id);
                             int st = cur.getInt(cur.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
                             long done = cur.getLong(cur.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR));
                             long total = cur.getLong(cur.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES));
@@ -1326,6 +1399,22 @@ public class MainActivity extends Activity implements Dock.Host {
                 } catch (Exception ignore) {
                 } finally {
                     if (cur != null) cur.close();
+                }
+                // 用户取消后系统下载记录被删除：清掉本地映射并恢复按钮
+                for (Long aid : new ArrayList<Long>(active.keySet())) {
+                    if (foundIds.contains(aid)) continue;
+                    RepoCard gc = active.remove(aid);
+                    activeAsset.remove(aid);
+                    activeTry.remove(aid);
+                    activeChan.remove(aid);
+                    if (gc != null && gc.dlBtn != null) {
+                        String gt = gc.dlBtn.getText().toString();
+                        if (gt.endsWith("%") || "准备中".equals(gt)) gc.dlBtn.setText("↓  下载");
+                        if (gc.status != null) {
+                            gc.status.setTextColor(SUB);
+                            gc.status.setText("已取消下载");
+                        }
+                    }
                 }
                 if (active.isEmpty()) {
                     ticking = false;

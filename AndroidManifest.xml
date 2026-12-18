@@ -1,12 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="cc.ghstore"
-    android:versionCode="124"
-    android:versionName="13.6">
+    android:versionCode="188"
+    android:versionName="20.0">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
 
     <application
         android:name=".App"
@@ -36,6 +46,41 @@
             android:theme="@style/PageTheme"
             android:windowSoftInputMode="adjustResize|stateAlwaysHidden"
             android:configChanges="orientation|screenSize|keyboardHidden|uiMode" />
+
+        <activity
+            android:name=".OnboardingActivity"
+            android:theme="@style/PageTheme"
+            android:exported="false" />
+
+        <activity
+            android:name=".ApkInspectActivity"
+            android:theme="@style/PageTheme"
+            android:exported="false" />
+
+        <activity
+            android:name=".InstalledPickActivity"
+            android:theme="@style/PageTheme"
+            android:exported="false" />
+
+        <activity
+            android:name=".InstalledResultsActivity"
+            android:theme="@style/PageTheme"
+            android:exported="false" />
+
+        <activity
+            android:name=".InstalledUpdatesActivity"
+            android:theme="@style/PageTheme"
+            android:exported="false" />
+
+        <activity
+            android:name=".LiquidGlassActivity"
+            android:theme="@style/PageTheme"
+            android:exported="false" />
+
+        <activity
+            android:name=".MotionLabActivity"
+            android:theme="@style/PageTheme"
+            android:exported="false" />
 
         <activity
             android:name=".ImageViewerActivity"
@@ -92,6 +137,23 @@
             android:name=".DownloadActivity"
             android:theme="@style/PageTheme"
             android:exported="false" />
+
+        <service
+            android:name=".UpdateJobService"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:exported="false" />
+
+        <receiver
+            android:name=".UpdateEventsReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.PACKAGE_ADDED" />
+                <action android:name="android.intent.action.PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.PACKAGE_FULLY_REMOVED" />
+                <data android:scheme="package" />
+            </intent-filter>
+        </receiver>
 
         <provider
             android:name=".ApkProvider"
