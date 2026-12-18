@@ -150,6 +150,17 @@ public class InstalledProjects {
                         return;
                     }
                     final ExecutorService pool = Executors.newFixedThreadPool(8);
+                    final java.util.concurrent.atomic.AtomicBoolean scanDone =
+                            new java.util.concurrent.atomic.AtomicBoolean(false);
+                    final java.util.Timer timer = new java.util.Timer(true);
+                    timer.schedule(new java.util.TimerTask() {
+                        public void run() {
+                            if (scanDone.compareAndSet(false, true)) {
+                                pool.shutdownNow();
+                                postDone(cb, matched, scannedFinal, candSize);
+                            }
+                        }
+                    }, 40000);
                     for (final App a : candidates) {
                         pool.execute(new Runnable() {
                             public void run() {
@@ -174,7 +185,8 @@ public class InstalledProjects {
                                 } finally {
                                     int left = pending.decrementAndGet();
                                     postProgress(cb, candSize - left, candSize);
-                                    if (left == 0) {
+                                    if (left == 0 && scanDone.compareAndSet(false, true)) {
+                                        timer.cancel();
                                         pool.shutdownNow();
                                         postDone(cb, matched, scannedFinal, candSize);
                                     }
@@ -250,6 +262,17 @@ public class InstalledProjects {
                     }
                     final AtomicInteger pending = new AtomicInteger(total);
                     final ExecutorService pool = Executors.newFixedThreadPool(8);
+                    final java.util.concurrent.atomic.AtomicBoolean scanDone =
+                            new java.util.concurrent.atomic.AtomicBoolean(false);
+                    final java.util.Timer timer = new java.util.Timer(true);
+                    timer.schedule(new java.util.TimerTask() {
+                        public void run() {
+                            if (scanDone.compareAndSet(false, true)) {
+                                pool.shutdownNow();
+                                postDone(cb, list, scannedFinal, total);
+                            }
+                        }
+                    }, 40000);
                     for (final App a : list) {
                         pool.execute(new Runnable() {
                             public void run() {
@@ -275,7 +298,8 @@ public class InstalledProjects {
                                 } finally {
                                     int left = pending.decrementAndGet();
                                     postProgress(cb, total - left, total);
-                                    if (left == 0) {
+                                    if (left == 0 && scanDone.compareAndSet(false, true)) {
+                                        timer.cancel();
                                         pool.shutdownNow();
                                         postDone(cb, list, scannedFinal, total);
                                     }

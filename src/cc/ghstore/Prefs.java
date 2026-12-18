@@ -552,6 +552,23 @@ public class Prefs {
         return out;
     }
 
+    public static void instCacheSave(Context c, String json, long at) {
+        sp(c).edit().putString("inst_cache_json", json == null ? "" : json)
+                .putLong("inst_cache_at", at).apply();
+    }
+
+    public static String instCacheJson(Context c) {
+        return sp(c).getString("inst_cache_json", "");
+    }
+
+    public static long instCacheAt(Context c) {
+        return sp(c).getLong("inst_cache_at", 0L);
+    }
+
+    public static void instCacheClear(Context c) {
+        sp(c).edit().remove("inst_cache_json").remove("inst_cache_at").apply();
+    }
+
     public static boolean instAuto(Context c) {
         return sp(c).getBoolean("inst_auto", false);
     }

@@ -87,8 +87,8 @@ public class Net {
         HttpURLConnection c = null;
         try {
             c = (HttpURLConnection) new URL(url).openConnection();
-            c.setConnectTimeout(12000);
-            c.setReadTimeout(30000);
+            c.setConnectTimeout(7000);
+            c.setReadTimeout(14000);
             c.setInstanceFollowRedirects(true);
             c.setRequestProperty("User-Agent", ua);
             c.setRequestProperty("Accept", "application/vnd.github+json");

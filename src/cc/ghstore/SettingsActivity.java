@@ -253,6 +253,19 @@ public class SettingsActivity extends Activity implements Dock.Host {
         LinearLayout instModeRow = new LinearLayout(this);
         instModeRow.setOrientation(LinearLayout.HORIZONTAL);
         instModeRow.setPadding(0, dp(Design.SPACE_8), 0, dp(Design.SPACE_4));
+        TextView autoBtn = tv("自动选择", 12, ACC, true);
+        autoBtn.setPadding(dp(14), dp(8), dp(14), dp(8));
+        autoBtn.setBackground(pill(CARD, LINE));
+        autoBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                startInstalledScan();
+            }
+        });
+        PressFx.attach(autoBtn);
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        alp.rightMargin = dp(Design.SPACE_8);
+        instModeRow.addView(autoBtn, alp);
         TextView manualBtn = tv("手动选择", 12, ACC, true);
         manualBtn.setPadding(dp(14), dp(8), dp(14), dp(8));
         manualBtn.setBackground(pill(CARD, LINE));
@@ -265,18 +278,6 @@ public class SettingsActivity extends Activity implements Dock.Host {
         });
         PressFx.attach(manualBtn);
         instModeRow.addView(manualBtn);
-        installedCard.addView(toggleRow("自动识别", Prefs.instAuto(this), new Runnable() {
-            public void run() {
-                boolean now = !Prefs.instAuto(SettingsActivity.this);
-                Prefs.setInstAuto(SettingsActivity.this, now);
-                if (now) {
-                    // 清空旧缓存，让页面重建后按自动识别流程只启动一次扫描
-                    instCache = null;
-                    instCacheAt = 0;
-                }
-                rebuildKeepScroll();
-            }
-        }));
         updateAllBtn = tv("更新全部", 12, p.onAccent, true);
         updateAllBtn.setPadding(dp(14), dp(8), dp(14), dp(8));
         updateAllBtn.setBackground(pill(ACC, 0));
@@ -340,16 +341,16 @@ public class SettingsActivity extends Activity implements Dock.Host {
         ialp.topMargin = dp(Design.SPACE_8);
         ialp.gravity = Gravity.CENTER_HORIZONTAL;
         installedCard.addView(instAllUpdatesBtn, ialp);
-        installedCard.addView(note("测试版功能：自动识别默认关闭；只检测已安装应用，必须有对应的 GitHub 项目、APK 安装包且版本更高时才会提示更新。"));
+        installedCard.addView(note("测试版功能：点「自动选择」自动识别能找到 GitHub 项目的已安装应用；也可以点「手动选择」自行勾选。不会自动检测新应用或后台刷新。"));
 
+        if (instCache == null) {
+            instCache = loadInstCache();
+            instCacheAt = Prefs.instCacheAt(this);
+        }
         if (instCache != null) {
             renderInstalled(instCache, 0, 0);
         } else {
             instStatus.setText("点击「手动选择」勾选应用开始识别");
-        }
-        if (Prefs.instAuto(this)
-                && (instCache == null || System.currentTimeMillis() - instCacheAt > 5 * 60 * 1000L)) {
-            startInstalledScan();
         }
 
 
@@ -864,36 +865,6 @@ public class SettingsActivity extends Activity implements Dock.Host {
         if (!batchLaunching && batchFiles != null && !batchFiles.isEmpty()) {
             installBatchNext();
         }
-        boolean installedChanged = false;
-        if (instCache != null && !instCache.isEmpty()) {
-            android.content.pm.PackageManager pm = getPackageManager();
-            for (InstalledProjects.App x : instCache) {
-                try {
-                    android.content.pm.PackageInfo pi = pm.getPackageInfo(x.pkg, 0);
-                    String v = pi.versionName == null ? "" : pi.versionName;
-                    String oldV = x.installed == null ? "" : x.installed;
-                    if (!v.equals(oldV)) { installedChanged = true; break; }
-                    if (x.installedVCode > 0) {
-                        long vc = android.os.Build.VERSION.SDK_INT >= 28
-                                ? pi.getLongVersionCode() : pi.versionCode;
-                        if (vc != x.installedVCode) { installedChanged = true; break; }
-                    }
-                } catch (Exception e) {
-                    installedChanged = true;
-                    break;
-                }
-            }
-        }
-        if (Prefs.needInstRecheck(this) || installedChanged) {
-            Prefs.setNeedInstRecheck(this, false);
-            java.util.ArrayList<String> saved = Prefs.instPkgs(this);
-            if (saved.isEmpty() && instCache != null) {
-                for (InstalledProjects.App x : instCache) {
-                    if (x.pkg != null && !saved.contains(x.pkg)) saved.add(x.pkg);
-                }
-            }
-            if (!saved.isEmpty()) startManualInstalledScan(saved);
-        }
         playEnter();
     }
 
@@ -913,6 +884,8 @@ public class SettingsActivity extends Activity implements Dock.Host {
 
     void startManualInstalledScan(ArrayList<String> pkgs) {
         if (instStatus == null || instListBox == null) return;
+        if (instScanning) return;
+        instScanning = true;
         final int gen = ++instGen;
         instStatus.setText("正在识别所选应用… 0%");
         instShowAllUpdates = false;
@@ -945,6 +918,7 @@ public class SettingsActivity extends Activity implements Dock.Host {
                 instCacheAt = System.currentTimeMillis();
                 instStatus.post(new Runnable() {
                     public void run() {
+                        instScanning = false;
                         if (isFinishing() || gen != instGen) return;
                         instCacheAt = System.currentTimeMillis();
                         if (instProgress != null) {
@@ -960,6 +934,8 @@ public class SettingsActivity extends Activity implements Dock.Host {
 
     void startInstalledScan() {
         if (instStatus == null || instListBox == null) return;
+        if (instScanning) return;
+        instScanning = true;
         final int gen = ++instGen;
         instStatus.setText("正在扫描已安装应用… 0%");
         instShowAllUpdates = false;
@@ -993,6 +969,7 @@ public class SettingsActivity extends Activity implements Dock.Host {
                 final int[] counts = {scanned, candidates};
                 instStatus.post(new Runnable() {
                     public void run() {
+                        instScanning = false;
                         if (isFinishing() || gen != instGen) return;
                         instCacheAt = System.currentTimeMillis();
                         if (instProgress != null) {
@@ -1103,6 +1080,75 @@ public class SettingsActivity extends Activity implements Dock.Host {
             });
         }
         return row;
+    }
+
+    void saveInstCache() {
+        if (instCache == null) return;
+        try {
+            org.json.JSONArray arr = new org.json.JSONArray();
+            for (InstalledProjects.App a : instCache) {
+                org.json.JSONObject o = new org.json.JSONObject();
+                o.put("pkg", a.pkg == null ? "" : a.pkg);
+                o.put("label", a.label == null ? "" : a.label);
+                o.put("installed", a.installed == null ? "" : a.installed);
+                o.put("repo", a.repo == null ? "" : a.repo);
+                o.put("latest", a.latest == null ? "" : a.latest);
+                o.put("err", a.err == null ? "" : a.err);
+                o.put("apkUrl", a.apkUrl == null ? "" : a.apkUrl);
+                o.put("apkName", a.apkName == null ? "" : a.apkName);
+                o.put("hasUpdate", a.hasUpdate);
+                o.put("matched", a.matched);
+                o.put("installedSig", a.installedSig == null ? "" : a.installedSig);
+                o.put("installedVCode", a.installedVCode);
+                o.put("latestVCode", a.latestVCode);
+                o.put("latestDigest", a.latestDigest == null ? "" : a.latestDigest);
+                o.put("verdict", a.verdict == null ? "" : a.verdict);
+                o.put("apkPkg", a.apkPkg == null ? "" : a.apkPkg);
+                o.put("apkSig", a.apkSig == null ? "" : a.apkSig);
+                o.put("apkVersion", a.apkVersion == null ? "" : a.apkVersion);
+                o.put("apkVCode", a.apkVCode);
+                arr.put(o);
+            }
+            Prefs.instCacheSave(this, arr.toString(), instCacheAt);
+        } catch (Exception ignore) {
+        }
+    }
+
+    java.util.List<InstalledProjects.App> loadInstCache() {
+        String raw = Prefs.instCacheJson(this);
+        if (raw == null || raw.isEmpty()) return null;
+        try {
+            org.json.JSONArray arr = new org.json.JSONArray(raw);
+            java.util.List<InstalledProjects.App> out = new ArrayList<InstalledProjects.App>();
+            for (int i = 0; i < arr.length(); i++) {
+                org.json.JSONObject o = arr.getJSONObject(i);
+                InstalledProjects.App a = new InstalledProjects.App();
+                a.pkg = o.optString("pkg", "");
+                if (a.pkg.isEmpty()) continue;
+                a.label = o.optString("label", a.pkg);
+                a.installed = o.optString("installed", "");
+                a.repo = o.optString("repo", "");
+                a.latest = o.optString("latest", "");
+                a.err = o.optString("err", "");
+                a.apkUrl = o.optString("apkUrl", "");
+                a.apkName = o.optString("apkName", "");
+                a.hasUpdate = o.optBoolean("hasUpdate", false);
+                a.matched = o.optBoolean("matched", false);
+                a.installedSig = o.optString("installedSig", "");
+                a.installedVCode = o.optLong("installedVCode", 0);
+                a.latestVCode = o.optLong("latestVCode", 0);
+                a.latestDigest = o.optString("latestDigest", "");
+                a.verdict = o.optString("verdict", "");
+                a.apkPkg = o.optString("apkPkg", "");
+                a.apkSig = o.optString("apkSig", "");
+                a.apkVersion = o.optString("apkVersion", "");
+                a.apkVCode = o.optLong("apkVCode", 0);
+                out.add(a);
+            }
+            return out;
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     void renderInstalled(java.util.List<InstalledProjects.App> list, int scanned, int candidates) {
@@ -1255,6 +1301,7 @@ public class SettingsActivity extends Activity implements Dock.Host {
             none.setPadding(0, dp(12), 0, dp(4));
             instListBox.addView(none);
         }
+        saveInstCache();
     }
 
     void showManualRepoDialog(final InstalledProjects.App a) {
@@ -1780,11 +1827,13 @@ public class SettingsActivity extends Activity implements Dock.Host {
     boolean instExpanded = false;
     boolean instShowUnmatched = false;
     boolean instShowFound = true;
+    boolean instScanning = false;
     android.widget.ProgressBar instProgress;
     java.util.List<File> batchFiles = new ArrayList<File>();
     boolean batchLaunching = false;
     static java.util.List<InstalledProjects.App> instCache;
     static long instCacheAt = 0L;
+    static final long INST_CACHE_TTL = 12L * 60 * 60 * 1000;
     int instGen = 0;
 
     public void finish() {

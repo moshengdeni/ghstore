@@ -8,18 +8,6 @@ import android.content.Intent;
 public class UpdateEventsReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context context, Intent intent) {
-        try {
-            String a = intent == null ? "" : String.valueOf(intent.getAction());
-            if ("android.intent.action.BOOT_COMPLETED".equals(a)) {
-                UpdateScheduler.schedule(context);
-            } else if ("android.intent.action.PACKAGE_ADDED".equals(a)
-                    || "android.intent.action.PACKAGE_REPLACED".equals(a)
-                    || "android.intent.action.PACKAGE_FULLY_REMOVED".equals(a)) {
-                Prefs.setNeedInstRecheck(context, true);
-                UpdateScheduler.schedule(context);
-                UpdateScheduler.scheduleSoon(context);
-            }
-        } catch (Exception ignore) {
-        }
+        // 检测项目更新只允许手动触发，接收广播后不再自动检测
     }
 }

@@ -13,32 +13,22 @@ public class UpdateScheduler {
     static final long PERIOD_MS = 12L * 60 * 60 * 1000; // 12 小时
 
     public static void schedule(Context c) {
+        cancelAll(c);
+    }
+
+    public static void cancelAll(Context c) {
         try {
             if (Build.VERSION.SDK_INT < 21) return;
             JobScheduler js = (JobScheduler) c.getSystemService(Context.JOB_SCHEDULER_SERVICE);
-            if (js == null) return;
-            JobInfo.Builder b = new JobInfo.Builder(JOB_PERIODIC,
-                    new ComponentName(c, UpdateJobService.class))
-                    .setPeriodic(PERIOD_MS)
-                    .setPersisted(true)
-                    .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY);
-            js.schedule(b.build());
+            if (js != null) {
+                js.cancel(JOB_PERIODIC);
+                js.cancel(JOB_SOON);
+            }
         } catch (Exception ignore) {
         }
     }
 
     public static void scheduleSoon(Context c) {
-        try {
-            if (Build.VERSION.SDK_INT < 21) return;
-            JobScheduler js = (JobScheduler) c.getSystemService(Context.JOB_SCHEDULER_SERVICE);
-            if (js == null) return;
-            JobInfo.Builder b = new JobInfo.Builder(JOB_SOON,
-                    new ComponentName(c, UpdateJobService.class))
-                    .setMinimumLatency(1000)
-                    .setOverrideDeadline(15000)
-                    .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY);
-            js.schedule(b.build());
-        } catch (Exception ignore) {
-        }
+        cancelAll(c);
     }
 }
