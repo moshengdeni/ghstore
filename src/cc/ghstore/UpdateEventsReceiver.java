@@ -15,6 +15,7 @@ public class UpdateEventsReceiver extends BroadcastReceiver {
             } else if ("android.intent.action.PACKAGE_ADDED".equals(a)
                     || "android.intent.action.PACKAGE_REPLACED".equals(a)
                     || "android.intent.action.PACKAGE_FULLY_REMOVED".equals(a)) {
+                Prefs.setNeedInstRecheck(context, true);
                 UpdateScheduler.schedule(context);
                 UpdateScheduler.scheduleSoon(context);
             }

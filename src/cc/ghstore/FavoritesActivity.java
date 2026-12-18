@@ -247,7 +247,7 @@ public class FavoritesActivity extends Activity implements Dock.Host {
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
         String owner = full.contains("/") ? full.substring(0, full.indexOf('/')) : "";
-        String avUrl = owner.isEmpty() ? "" : "https://github.com/" + owner + ".png?size=96";
+        String avUrl = owner.isEmpty() ? "" : "https://avatars.githubusercontent.com/" + owner + "?s=96";
         ImageView avatar = new ImageView(this);
         avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
         avatar.setBackground(Glass.make(this, CARD, LINE, 8, false));

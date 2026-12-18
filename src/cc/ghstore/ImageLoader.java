@@ -26,7 +26,8 @@ public class ImageLoader {
             return b.getByteCount();
         }
     };
-    static final ExecutorService POOL = Executors.newFixedThreadPool(4);
+    static final ExecutorService ICON_POOL = Executors.newFixedThreadPool(4);
+    static final ExecutorService IMAGE_POOL = Executors.newFixedThreadPool(4);
     static final Handler UI = new Handler(Looper.getMainLooper());
 
     public static void load(final ImageView iv, final String url, final int reqW, final int reqH) {
@@ -46,7 +47,7 @@ public class ImageLoader {
             if (onDone != null) onDone.run();
             return;
         }
-        POOL.execute(new Runnable() {
+        (reqW > 0 && reqW <= 160 ? ICON_POOL : IMAGE_POOL).execute(new Runnable() {
             public void run() {
                 final Bitmap bm = fetchCached(iv.getContext(), url, reqW, reqH);
                 if (bm != null) CACHE.put(url, bm);
@@ -110,25 +111,21 @@ public class ImageLoader {
         try {
             String u = url;
             if (u.startsWith("https://raw.githubusercontent.com/")) {
+                // 仓库图片：jsDelivr → gh-proxy → 直连
                 String rest = u.substring("https://raw.githubusercontent.com/".length());
                 String[] parts = rest.split("/", 4);
-                if (parts.length == 4) {
-                    String branch = parts[2];
-                    if (!branch.contains("/")) {
-                        String jsd = "https://cdn.jsdelivr.net/gh/" + parts[0] + "/" + parts[1]
-                                + "@" + branch + "/" + parts[3];
-                        if (!out.contains(jsd)) out.add(jsd);
-                    }
+                if (parts.length == 4 && !parts[2].contains("/")) {
+                    String jsd = "https://cdn.jsdelivr.net/gh/" + parts[0] + "/" + parts[1]
+                            + "@" + parts[2] + "/" + parts[3];
+                    if (!out.contains(jsd)) out.add(jsd);
                 }
-                for (int i = 1; i < Net.DL_PREFIX.length; i++) {
-                    String m = Net.accel(u, i);
-                    if (m != null && !out.contains(m)) out.add(m);
-                }
+                String p = "https://gh-proxy.com/" + u;
+                if (!out.contains(p)) out.add(p);
                 if (!out.contains(u)) out.add(u);
                 return out;
             }
             if (u.contains("avatars.githubusercontent.com/")) {
-                // 头像：gh-proxy 优先，其次直连/小尺寸代理
+                // 头像：gh-proxy → 直连 → wsrv 小图代理
                 String p = "https://gh-proxy.com/" + u;
                 if (!out.contains(p)) out.add(p);
                 if (!out.contains(u)) out.add(u);
@@ -138,25 +135,13 @@ public class ImageLoader {
                     if (!out.contains(w)) out.add(w);
                 } catch (Exception ignore) {
                 }
-                for (int i = 1; i < Net.DL_PREFIX.length; i++) {
-                    String m = Net.accel(u, i);
-                    if (m != null && !out.contains(m)) out.add(m);
-                }
                 return out;
             }
-            if (u.contains("github.com/") || u.contains("githubusercontent.com/")) {
-                if (u.startsWith("https://github.com/")) {
-                    if (!out.contains(u)) out.add(u); // github.com/owner.png 直连通常较快
-                }
-                for (int i = 2; i < Net.DL_PREFIX.length; i++) {
-                    String m = Net.accel(u, i);
-                    if (m != null && !out.contains(m)) out.add(m);
-                }
-                for (int i = 1; i < 2 && i < Net.DL_PREFIX.length; i++) {
-                    String m = Net.accel(u, i);
-                    if (m != null && !out.contains(m)) out.add(m);
-                }
+            if (u.contains("github.com/")) {
+                // github.com/owner.png：直连 → gh-proxy
                 if (!out.contains(u)) out.add(u);
+                String p = "https://gh-proxy.com/" + u;
+                if (!out.contains(p)) out.add(p);
                 return out;
             }
         } catch (Exception ignore) {
@@ -169,8 +154,8 @@ public class ImageLoader {
         HttpURLConnection c = null;
         try {
             c = (HttpURLConnection) new URL(url).openConnection();
-            c.setConnectTimeout(6000);
-            c.setReadTimeout(12000);
+            c.setConnectTimeout(3500);
+            c.setReadTimeout(7000);
             c.setInstanceFollowRedirects(true);
             c.setRequestProperty("User-Agent", Net.ua);
             c.setRequestProperty("Accept", "image/*,*/*;q=0.8");

@@ -85,6 +85,7 @@ public class InstalledProjects {
         new Thread(new Runnable() {
             public void run() {
                 try {
+                    Net.token = Prefs.token(ctx);
                     ensureMappings(ctx);
                     PackageManager pm = ctx.getPackageManager();
                     Map<String, String> mapped = UpdateDb.repoMap(ctx);
@@ -148,7 +149,7 @@ public class InstalledProjects {
                         postDone(cb, matched, scannedFinal, candSize);
                         return;
                     }
-                    final ExecutorService pool = Executors.newFixedThreadPool(5);
+                    final ExecutorService pool = Executors.newFixedThreadPool(8);
                     for (final App a : candidates) {
                         pool.execute(new Runnable() {
                             public void run() {
@@ -200,6 +201,7 @@ public class InstalledProjects {
         new Thread(new Runnable() {
             public void run() {
                 try {
+                    Net.token = Prefs.token(ctx);
                     ensureMappings(ctx);
                     PackageManager pm = ctx.getPackageManager();
                     Map<String, String> mapped = UpdateDb.repoMap(ctx);
@@ -247,7 +249,7 @@ public class InstalledProjects {
                         return;
                     }
                     final AtomicInteger pending = new AtomicInteger(total);
-                    final ExecutorService pool = Executors.newFixedThreadPool(5);
+                    final ExecutorService pool = Executors.newFixedThreadPool(8);
                     for (final App a : list) {
                         pool.execute(new Runnable() {
                             public void run() {
@@ -346,7 +348,7 @@ public class InstalledProjects {
             // 与 Komi 类似：取最近 Release 窗口，选最新一个稳定版且带 APK 的 Release
             JSONArray rels;
             try {
-                rels = new JSONArray(Net.api("/repos/" + repo + "/releases?per_page=10"));
+                rels = new JSONArray(Net.api("/repos/" + repo + "/releases?per_page=5"));
             } catch (Exception e1) {
                 // 仓库改名/转移后旧地址可能失效：尝试通过 /repos/{old} 跟随重定向拿到新 full_name
                 try {
@@ -356,7 +358,7 @@ public class InstalledProjects {
                         bindRepo(ctx, a.pkg, canonical);
                         a.repo = canonical;
                         repo = canonical;
-                        rels = new JSONArray(Net.api("/repos/" + canonical + "/releases?per_page=10"));
+                        rels = new JSONArray(Net.api("/repos/" + canonical + "/releases?per_page=5"));
                     } else {
                         throw e1;
                     }
@@ -471,6 +473,26 @@ public class InstalledProjects {
             }
             a.installedSig = inst.sig;
             a.installedVCode = inst.versionCode;
+
+            // 同一 Release + 同一资产摘要 + 已安装版本未变：直接复用上次结论，避免重复下载 APK
+            UpdateDb.Rec old = UpdateDb.get(ctx, a.pkg);
+            if (old != null && tag.equals(old.latestTag)
+                    && (apkDigest == null ? "" : apkDigest).equals(old.latestDigest)
+                    && ("UP_TO_DATE".equals(old.verdict) || "UPDATE_AVAILABLE".equals(old.verdict))
+                    && old.installedVCode == inst.versionCode
+                    && old.installedSig != null && !old.installedSig.isEmpty()
+                    && old.installedSig.equalsIgnoreCase(inst.sig)) {
+                a.latestVersion = tag;
+                a.latestVCode = old.latestVCode;
+                a.apkPkg = old.apkPkg;
+                a.apkSig = old.apkSig;
+                a.apkVersion = old.apkVersion;
+                a.apkVCode = old.apkVCode;
+                a.hasUpdate = "UPDATE_AVAILABLE".equals(old.verdict);
+                a.err = null;
+                a.verdict = old.verdict;
+                return;
+            }
 
             // 解析最新 Release 的 APK 信息（按 tag 缓存，避免重复下载）
             ApkVerifier.Info rem = ApkVerifier.cached(ctx, repo, tag, apkDigest);

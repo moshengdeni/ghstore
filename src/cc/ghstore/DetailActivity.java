@@ -51,6 +51,7 @@ public class DetailActivity extends Activity {
             finish();
             return;
         }
+        Net.token = Prefs.token(this);
         p = Palette.of(this);
         BG = p.bg;
         CARD = p.card;
@@ -214,6 +215,9 @@ public class DetailActivity extends Activity {
 
         stateView = tv("加载中…", 13, SUB, false);
         stateView.setPadding(dp(6), dp(20), 0, 0);
+        stateView.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { load(); }
+        });
         content.addView(stateView);
     }
 
@@ -310,7 +314,7 @@ public class DetailActivity extends Activity {
         String avUrl = d.avatar;
         if (avUrl == null || avUrl.isEmpty()) {
             String ow = repo.contains("/") ? repo.substring(0, repo.indexOf('/')) : "";
-            if (!ow.isEmpty()) avUrl = "https://github.com/" + ow + ".png?size=96";
+            if (!ow.isEmpty()) avUrl = "https://avatars.githubusercontent.com/" + ow + "?s=96";
         }
         ImageView avatar = new ImageView(this);
         avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -334,7 +338,7 @@ public class DetailActivity extends Activity {
         descView.setTextIsSelectable(true);
         box.addView(descView);
 
-        // 统计
+        // 统计 + topics 合并为一张信息卡，简化页面层级
         LinearLayout st = new LinearLayout(this);
         card(st);
         LinearLayout row = new LinearLayout(this);
@@ -347,10 +351,7 @@ public class DetailActivity extends Activity {
                 + (d.updated.isEmpty() ? "" : "最近更新 " + d.updated), 11, DIM, false);
         meta.setPadding(0, dp(8), 0, 0);
         st.addView(meta);
-
         if (!d.topics.isEmpty()) {
-            LinearLayout tp = new LinearLayout(this);
-            card(tp);
             HorizontalScrollView hs = new HorizontalScrollView(this);
             hs.setHorizontalScrollBarEnabled(false);
             LinearLayout chips = new LinearLayout(this);
@@ -365,7 +366,10 @@ public class DetailActivity extends Activity {
                 chips.addView(c, clp);
             }
             hs.addView(chips);
-            tp.addView(hs);
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            tlp.topMargin = dp(8);
+            st.addView(hs, tlp);
         }
 
         // 下载按钮 + 下载完成后的安装/保存按钮
@@ -408,17 +412,12 @@ public class DetailActivity extends Activity {
                 }
             }
         });
-        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        dlp.topMargin = dp(2);
-        dlp.bottomMargin = dp(10);
-        content.addView(dlRow, dlp);
-
-        // 收藏：单独一行，放在下载按钮下面
+        // 收藏与下载/安装放在同一行，减少详情页纵向层级
         boolean fav = Prefs.favHas(this, repo);
         favBtn = tv(fav ? "★ 已收藏" : "☆ 收藏", 14, fav ? GOLD : TXT, true);
         favBtn.setGravity(Gravity.CENTER);
-        favBtn.setPadding(dp(12), dp(12), dp(12), dp(12));
+        favBtn.setSingleLine(true);
+        favBtn.setPadding(dp(12), dp(14), dp(12), dp(14));
         favBtn.setBackground(fav ? pill(0x22E3B341, 0) : pill(CARD, LINE));
         PressFx.attach(favBtn);
         favBtn.setOnClickListener(new View.OnClickListener() {
@@ -431,14 +430,22 @@ public class DetailActivity extends Activity {
                 }
             }
         });
-        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams fblp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        fblp.leftMargin = dp(Design.SPACE_8);
+        dlRow.addView(favBtn, fblp);
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        flp.bottomMargin = dp(10);
-        content.addView(favBtn, flp);
+        dlp.topMargin = dp(2);
+        dlp.bottomMargin = dp(10);
+        content.addView(dlRow, dlp);
 
         // 下载状态行（重新挂到内容里，加载完成后不会被 content.removeAllViews 移除）
         stateView = tv("", 12, SUB, false);
         stateView.setPadding(dp(2), dp(2), dp(2), dp(8));
+        stateView.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { load(); }
+        });
         content.addView(stateView);
 
         // README

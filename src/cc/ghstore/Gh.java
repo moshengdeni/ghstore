@@ -718,6 +718,7 @@ public class Gh {
             JSONObject o = new JSONObject();
             o.put("full", d.full);
             o.put("author", d.author);
+            o.put("avatar", d.avatar == null ? "" : d.avatar);
             o.put("desc", d.desc);
             o.put("homepage", d.homepage);
             o.put("language", d.language);
@@ -758,6 +759,7 @@ public class Gh {
             JSONObject o = new JSONObject(s);
             d.full = o.optString("full", "");
             d.author = o.optString("author", "");
+            d.avatar = o.optString("avatar", "");
             d.desc = o.optString("desc", "");
             d.homepage = o.optString("homepage", "");
             d.language = o.optString("language", "");
@@ -859,6 +861,13 @@ public class Gh {
         return queryFull(c, kw, page, perPage, "", "desc", "", minStars ? 20 : 0, 0, cacheOnly);
     }
 
+    static final ThreadLocal<Integer> LAST_RAW_COUNT = new ThreadLocal<Integer>();
+
+    public static int lastRawCount() {
+        Integer v = LAST_RAW_COUNT.get();
+        return v == null ? 0 : v;
+    }
+
     static List<Repo> queryFull(Context c, String kw, int page, int perPage, String sort,
                                 String order, String lang, int minStars, int days, boolean cacheOnly) throws Exception {
         String k = kw == null ? "" : kw.trim();
@@ -891,6 +900,7 @@ public class Gh {
             DiskCache.put(c, key, body);
         }
         List<Repo> list = parseItems(body);
+        LAST_RAW_COUNT.set(list.size());
         List<Repo> filtered = filterJunk(list);
         return filtered.isEmpty() ? list : filtered;
     }
@@ -1046,7 +1056,7 @@ public class Gh {
         r.avatar = smallAvatar(owner != null ? owner.optString("avatar_url", "") : "");
         if (r.avatar.isEmpty()) {
             String ow = full.contains("/") ? full.substring(0, full.indexOf('/')) : "";
-            if (!ow.isEmpty()) r.avatar = "https://github.com/" + ow + ".png?size=96";
+            if (!ow.isEmpty()) r.avatar = "https://avatars.githubusercontent.com/" + ow + "?s=96";
         }
         JSONArray tps = o.optJSONArray("topics");
         if (tps != null) {

@@ -109,9 +109,14 @@ public class ApkVerifier {
     /** 下载 Release APK 到缓存目录，失败时尝试镜像线路。 */
     public static File download(Context c, String url) {
         if (url == null || url.isEmpty()) return null;
-        String[] cand = new String[Net.DL_PREFIX.length];
-        cand[0] = url;
-        for (int i = 1; i < cand.length; i++) cand[i] = Net.accel(url, i);
+        // 下载线路顺序：gh-proxy 优先，其次 ghfast、直连，再其他回退
+        int[] order = {2, 1, 0, 3, 4};
+        String[] cand = new String[order.length];
+        for (int i = 0; i < order.length; i++) {
+            int idx = order[i];
+            if (idx >= Net.DL_PREFIX.length) { cand[i] = ""; continue; }
+            cand[i] = idx == 0 ? url : Net.accel(url, idx);
+        }
         for (int i = 0; i < cand.length; i++) {
             if (cand[i] == null || cand[i].isEmpty()) continue;
             File out = null;
@@ -120,8 +125,8 @@ public class ApkVerifier {
                 File dir = c.getCacheDir();
                 out = new File(dir, "verify-" + System.currentTimeMillis() + "-" + i + ".apk");
                 conn = (HttpURLConnection) new URL(cand[i]).openConnection();
-                conn.setConnectTimeout(9000);
-                conn.setReadTimeout(30000);
+                conn.setConnectTimeout(6000);
+                conn.setReadTimeout(20000);
                 conn.setInstanceFollowRedirects(true);
                 conn.setRequestProperty("User-Agent", Net.ua);
                 int code = conn.getResponseCode();

@@ -424,14 +424,12 @@ public class MainActivity extends Activity implements Dock.Host {
         listBox.setPadding(dp(16), dp(4), dp(16), dp(104));
 
         final View[] fadeRef = new View[1];
-        if (Build.VERSION.SDK_INT >= 23) {
-            scroll.setOnScrollChangeListener(new View.OnScrollChangeListener() {
-                public void onScrollChange(View v, int sx, int sy, int oldx, int oldy) {
-                    if (fadeRef[0] != null) fadeRef[0].setAlpha(Math.min(1f, sy / (float) dp(24)));
-                    checkBottom();
-                }
-            });
-        }
+        scroll.setOnScrollListener(new PullScrollView.OnScroll() {
+            public void onScrollChanged(int l, int sy, int oldl, int oldy) {
+                if (fadeRef[0] != null) fadeRef[0].setAlpha(Math.min(1f, sy / (float) dp(24)));
+                checkBottom();
+            }
+        });
 
         FrameLayout contentWrap = new FrameLayout(this);
         introContent = contentWrap;
@@ -981,17 +979,21 @@ public class MainActivity extends Activity implements Dock.Host {
             public void run() {
                 List<Gh.Repo> list = null;
                 String err = null;
+                int rawCount = 0;
                 try {
                     if (curTab == TAB_SEARCH) {
                         list = Gh.search(MainActivity.this, q, next, PER_PAGE);
+                        rawCount = Gh.lastRawCount();
                     } else if (curTab == TAB_RANK || curTab == TAB_REC) {
                         list = Gh.rank(MainActivity.this, true, next, PER_PAGE);
+                        rawCount = list == null ? 0 : list.size();
                     }
                 } catch (Exception e) {
                     err = e.getMessage() == null ? "加载失败" : e.getMessage();
                 }
                 final List<Gh.Repo> out = list;
                 final String e2 = err;
+                final int rawSize = rawCount;
                 ui.post(new Runnable() {
                     public void run() {
                         if (tab != curTab || gen != listGen) return;
@@ -1019,11 +1021,11 @@ public class MainActivity extends Activity implements Dock.Host {
                                 addCard(r, curTab == TAB_RANK ? (page - 1) * PER_PAGE + added + 1 : 0);
                                 added++;
                             }
-                            hasMore = out.size() >= PER_PAGE;
+                            hasMore = rawSize >= PER_PAGE;
                         } else {
                             hasMore = false;
                         }
-                        if (hasMore && added == 0 && hasActiveFilter()) {
+                        if (hasMore && added == 0) {
                             // 本页全部被筛选条件滤掉：自动继续翻页，连续 6 页没有匹配就判定结束，
                             // 避免底部一直停在“上滑加载更多”反复请求
                             if (emptyPages < 6) {
@@ -1116,7 +1118,7 @@ public class MainActivity extends Activity implements Dock.Host {
         String avUrl = r.avatar;
         if (avUrl == null || avUrl.isEmpty()) {
             String ow = r.full.contains("/") ? r.full.substring(0, r.full.indexOf('/')) : "";
-            if (!ow.isEmpty()) avUrl = "https://github.com/" + ow + ".png?size=96";
+            if (!ow.isEmpty()) avUrl = "https://avatars.githubusercontent.com/" + ow + "?s=96";
         }
         ImageView avatar = new ImageView(this);
         avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);

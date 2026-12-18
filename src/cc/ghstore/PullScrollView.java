@@ -22,6 +22,22 @@ public class PullScrollView extends ScrollView {
         void onRefresh();
     }
 
+    public interface OnScroll {
+        void onScrollChanged(int l, int t, int oldl, int oldt);
+    }
+
+    private OnScroll scrollListener;
+
+    public void setOnScrollListener(OnScroll l) {
+        scrollListener = l;
+    }
+
+    @Override
+    protected void onScrollChanged(int l, int t, int oldl, int oldt) {
+        super.onScrollChanged(l, t, oldl, oldt);
+        if (scrollListener != null) scrollListener.onScrollChanged(l, t, oldl, oldt);
+    }
+
     private Runnable endListener;
 
     public void setOnRefreshEndListener(Runnable r) {

@@ -535,6 +535,39 @@ public class Prefs {
     public static void setCheckEnabled(Context c, String pkg, boolean on) {
         sp(c).edit().putBoolean("check_" + pkg, on).apply();
     }
+    public static void setInstPkgs(Context c, java.util.List<String> pkgs) {
+        StringBuilder sb = new StringBuilder();
+        if (pkgs != null) for (String p : pkgs) {
+            if (p == null || p.isEmpty()) continue;
+            if (sb.length() > 0) sb.append(',');
+            sb.append(p);
+        }
+        sp(c).edit().putString("inst_pkgs", sb.toString()).apply();
+    }
+
+    public static java.util.ArrayList<String> instPkgs(Context c) {
+        java.util.ArrayList<String> out = new java.util.ArrayList<String>();
+        String s = sp(c).getString("inst_pkgs", "");
+        if (s != null && !s.isEmpty()) for (String p : s.split(",")) if (!p.isEmpty()) out.add(p);
+        return out;
+    }
+
+    public static boolean instAuto(Context c) {
+        return sp(c).getBoolean("inst_auto", false);
+    }
+
+    public static void setInstAuto(Context c, boolean v) {
+        sp(c).edit().putBoolean("inst_auto", v).apply();
+    }
+
+    public static boolean needInstRecheck(Context c) {
+        return sp(c).getBoolean("inst_recheck", false);
+    }
+
+    public static void setNeedInstRecheck(Context c, boolean v) {
+        sp(c).edit().putBoolean("inst_recheck", v).apply();
+    }
+
     public static boolean notifAsked(Context c) {
         return sp(c).getBoolean("notif_asked", false);
     }

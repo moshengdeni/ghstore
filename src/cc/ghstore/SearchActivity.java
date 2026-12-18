@@ -285,14 +285,12 @@ public class SearchActivity extends Activity {
         listWrap.addView(topFade, fadeLp);
         root.addView(listWrap, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
-        if (Build.VERSION.SDK_INT >= 23) {
-            scroll.setOnScrollChangeListener(new View.OnScrollChangeListener() {
-                public void onScrollChange(View v, int sx, int sy, int oldx, int oldy) {
-                    topFade.setAlpha(Math.min(1f, sy / (float) dp(24)));
-                    checkBottom();
-                }
-            });
-        }
+        scroll.setOnScrollListener(new PullScrollView.OnScroll() {
+            public void onScrollChanged(int l, int sy, int oldl, int oldy) {
+                topFade.setAlpha(Math.min(1f, sy / (float) dp(24)));
+                checkBottom();
+            }
+        });
 
         FrameLayout shell = new FrameLayout(this);
         shell.setBackground(Glass.bg(this));
@@ -795,6 +793,7 @@ public class SearchActivity extends Activity {
             public void run() {
                 List<Gh.Repo> list = null;
                 String err = null;
+                int rawCount = 0;
                 try {
                     if (exactRepo) {
                         List<Gh.Repo> one = new ArrayList<Gh.Repo>();
@@ -813,7 +812,7 @@ public class SearchActivity extends Activity {
                             if (st < 0) st = Preset.stars(q);
                             r.stars = st;
                             String owner = q.contains("/") ? q.substring(0, q.indexOf('/')) : "";
-                            if (!owner.isEmpty()) r.avatar = "https://github.com/" + owner + ".png?size=96";
+                            if (!owner.isEmpty()) r.avatar = "https://avatars.githubusercontent.com/" + owner + "?s=96";
                             one.add(r);
                         }
                         list = one;
@@ -821,6 +820,7 @@ public class SearchActivity extends Activity {
                         // 直接请求完整一页（20 条）：如果能在 3 秒内返回就一次性全部显示，不再分段等待
                         list = Gh.search(SearchActivity.this, q, next, 20,
                                 sortKey(), orderKey(), fLang, fStars, fDays);
+                        rawCount = Gh.lastRawCount();
                     }
                 } catch (Exception e) {
                     err = e.getMessage() == null ? "搜索失败" : e.getMessage();
@@ -828,6 +828,7 @@ public class SearchActivity extends Activity {
                 fullDone.set(true);
                 final List<Gh.Repo> out = list;
                 final String e2 = err;
+                final int rawSize = rawCount;
                 ui.post(new Runnable() {
                     public void run() {
                         if (next == 1 && !exactRepo) ui.removeCallbacks(fallback);
@@ -849,11 +850,11 @@ public class SearchActivity extends Activity {
                                 addCard(r, 0);
                                 added++;
                             }
-                            hasMore = out.size() >= 20;
+                            hasMore = rawSize >= 20;
                         } else {
                             hasMore = false;
                         }
-                        if (hasMore && added == 0 && hasActiveFilter()) {
+                        if (hasMore && added == 0) {
                             if (emptyPages < 6) {
                                 emptyPages++;
                                 setFoot(0, "加载中…");
@@ -1016,7 +1017,7 @@ public class SearchActivity extends Activity {
         String avUrl = r.avatar;
         if (avUrl == null || avUrl.isEmpty()) {
             String ow = r.full.contains("/") ? r.full.substring(0, r.full.indexOf('/')) : "";
-            if (!ow.isEmpty()) avUrl = "https://github.com/" + ow + ".png?size=96";
+            if (!ow.isEmpty()) avUrl = "https://avatars.githubusercontent.com/" + ow + "?s=96";
         }
         ImageView avatar = new ImageView(this);
         avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
