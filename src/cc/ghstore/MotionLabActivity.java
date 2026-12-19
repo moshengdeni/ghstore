@@ -538,7 +538,7 @@ public class MotionLabActivity extends Activity {
         TextView rd = tv("开源笔记应用，本地优先，真实数据返回后的内容。", 12, SUB, false);
         rd.setPadding(0, dp(6), 0, 0);
         real.addView(rd);
-        TextView rb = tv("↓  下载", 14, ACC, true);
+        TextView rb = tv("下载", 14, ACC, true);
         rb.setGravity(Gravity.CENTER);
         rb.setPadding(dp(10), dp(10), dp(10), dp(10));
         rb.setBackground(round(Glass.wash(ACC), 0, 16));

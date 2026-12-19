@@ -35,7 +35,7 @@ public class DetailActivity extends Activity {
 
     LinearLayout content;
     View pageRoot;
-    TextView titleView, descView, readmeTitle, stateView, toggleView, favBtn, aiBar, nameView, dlBtn, actionBtn;
+    TextView titleView, descView, readmeTitle, stateView, toggleView, favBtn, aiBar, nameView, dlBtn, actionBtn, saveBtn;
     File pendingSaveFile, pendingActionFile;
     MarkdownView readmeView;
     ScrollView scrollSv;
@@ -77,8 +77,7 @@ public class DetailActivity extends Activity {
         else Nav.pendingEnterDir = 0;
         if (pageRoot == null) return;
         float w = getResources().getDisplayMetrics().widthPixels;
-        pageRoot.setTranslationX(d * w);
-        pageRoot.animate().translationX(0).setDuration(200).start();
+        Nav.enter(pageRoot, d * w);
     }
 
     @Override
@@ -120,7 +119,7 @@ public class DetailActivity extends Activity {
         root.setFitsSystemWindows(false);
 
         FrameLayout top = new FrameLayout(this);
-        top.setBackgroundColor(Glass.navColor(this));
+        top.setBackgroundColor(0x00000000);
         top.setPadding(dp(12), dp(14), dp(12), dp(6));
 
         TextView back = tv("‹ 返回", 14, TXT, false);
@@ -152,7 +151,8 @@ public class DetailActivity extends Activity {
         open.setColorFilter(ACC);
         open.setScaleType(ImageView.ScaleType.FIT_CENTER);
         open.setPadding(dp(10), dp(10), dp(10), dp(10));
-        open.setBackground(Glass.make(this, (ACC & 0x00FFFFFF) | 0x24000000, 0, 13, false));
+        // 顶部图标使用透明底色
+        open.setBackground(null);
         PressFx.attach(open);
         open.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
@@ -187,31 +187,24 @@ public class DetailActivity extends Activity {
         content.setPadding(dp(14), dp(2), dp(14), dp(28));
         sv.addView(content, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-        FrameLayout listWrap = new FrameLayout(this);
+        final TopFadeLayout listWrap = new TopFadeLayout(this);
+        listWrap.setFadeHeight(dp(20));
         listWrap.addView(sv, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-        final View topFade = new View(this);
-        topFade.setBackground(Glass.topFade(Glass.navColor(this)));
-        topFade.setAlpha(0f);
-        FrameLayout.LayoutParams fadeLp = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, dp(28));
-        fadeLp.gravity = Gravity.TOP;
-        listWrap.addView(topFade, fadeLp);
-        if (Build.VERSION.SDK_INT >= 23) {
-            sv.setOnScrollChangeListener(new View.OnScrollChangeListener() {
-                public void onScrollChange(View v, int sx, int sy, int oldx, int oldy) {
-                    topFade.setAlpha(Math.min(1f, sy / (float) dp(24)));
-                }
-            });
-        }
+        sv.getViewTreeObserver().addOnScrollChangedListener(
+                new android.view.ViewTreeObserver.OnScrollChangedListener() {
+            public void onScrollChanged() {
+                listWrap.setFadeActive(sv.getScrollY() > 0);
+            }
+        });
         root.addView(listWrap, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
         FrameLayout shell = new FrameLayout(this);
-        shell.setBackground(Glass.bg(this));
+        shell.setBackgroundColor(0x00000000);
         shell.addView(root, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         setContentView(shell);
-        Bars.full(this, shell);
+        Bars.full(this, root);
 
         stateView = tv("加载中…", 13, SUB, false);
         stateView.setPadding(dp(6), dp(20), 0, 0);
@@ -248,6 +241,18 @@ public class DetailActivity extends Activity {
                 runOnUiThread(new Runnable() {
                     public void run() {
                         if (d.error != null) {
+                            boolean removed = d.error.contains("屏蔽") || d.error.contains("不存在");
+                            if (removed) {
+                                // GitHub 已删除或屏蔽：隐藏缓存内容，不再显示被屏蔽项目
+                                int keepY = scrollSv != null ? scrollSv.getScrollY() : 0;
+                                content.removeAllViews();
+                                TextView blocked = tv("该项目已被 GitHub 屏蔽或已删除", 14, WARN, false);
+                                blocked.setGravity(Gravity.CENTER);
+                                blocked.setPadding(dp(16), dp(80), dp(16), dp(16));
+                                content.addView(blocked);
+                                if (scrollSv != null) scrollSv.scrollTo(0, 0);
+                                return;
+                            }
                             if (cached == null) {
                                 stateView.setText("加载失败：" + d.error);
                                 stateView.setTextColor(WARN);
@@ -375,7 +380,7 @@ public class DetailActivity extends Activity {
         // 下载按钮 + 下载完成后的安装/保存按钮
         LinearLayout dlRow = new LinearLayout(this);
         dlRow.setOrientation(LinearLayout.HORIZONTAL);
-        TextView dl = tv("↓  下载", 15, ONACC, true);
+        TextView dl = tv("下载", 15, ONACC, true);
         dlBtn = dl;
         dl.setGravity(Gravity.CENTER);
         dl.setSingleLine(true);
@@ -410,6 +415,22 @@ public class DetailActivity extends Activity {
                     File f = pendingActionFile;
                     if (f != null && f.exists()) startSaveFile(f);
                 }
+            }
+        });
+        saveBtn = tv("保存", 14, ACC, true);
+        saveBtn.setGravity(Gravity.CENTER);
+        saveBtn.setSingleLine(true);
+        saveBtn.setPadding(dp(12), dp(14), dp(12), dp(14));
+        saveBtn.setBackground(pill(0, LINE));
+        saveBtn.setVisibility(View.GONE);
+        LinearLayout.LayoutParams sblp = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        sblp.leftMargin = dp(8);
+        dlRow.addView(saveBtn, sblp);
+        PressFx.attach(saveBtn);
+        saveBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                if (pendingActionFile != null && pendingActionFile.exists()) startSaveFile(pendingActionFile);
             }
         });
         // 收藏与下载/安装放在同一行，减少详情页纵向层级
@@ -576,7 +597,7 @@ public class DetailActivity extends Activity {
             extPrep = false;
             if (dlBtn != null) {
                 dlBtn.setEnabled(true);
-                dlBtn.setText("↓  下载");
+                dlBtn.setText("下载");
             }
             if (stateView != null) {
                 stateView.setTextColor(SUB);
@@ -589,6 +610,7 @@ public class DetailActivity extends Activity {
 
     void pickVersion() {
         if (actionBtn != null) actionBtn.setVisibility(View.GONE);
+        if (saveBtn != null) saveBtn.setVisibility(View.GONE);
         Downloader.pick(this, repo, new Downloader.OnPick() {
             public void onPick(final Gh.Asset a, final String version) {
                 stateView.setText("检测最快通道…");
@@ -603,7 +625,7 @@ public class DetailActivity extends Activity {
                         startingDl = false;
                         if (dlBtn != null) {
                             dlBtn.setEnabled(true);
-                            dlBtn.setText("下载中 0%");
+                            dlBtn.setText(a.isApk() ? "下载中 0%" : "下载中");
                         }
                         stateView.setText("已加入下载：" + a.name + "  通道 " + Net.DL_NAMES[channel]
                                );
@@ -614,7 +636,7 @@ public class DetailActivity extends Activity {
                         startingDl = false;
                         if (dlBtn != null) {
                             dlBtn.setEnabled(true);
-                            dlBtn.setText("↓  下载");
+                            dlBtn.setText("下载");
                         }
                         if ("已取消".equals(msg)) {
                             stateView.setText("已取消下载");
@@ -652,23 +674,27 @@ public class DetailActivity extends Activity {
                 if (extPrep) {
                     extPrep = false;
                     if (dlBtn != null && "准备中".equals(dlBtn.getText().toString())) {
-                        dlBtn.setText("↓  下载");
+                        dlBtn.setText("下载");
                     }
                 }
                 DlProgress.Row r = DlProgress.latestByRepo(DetailActivity.this).get(repo);
                 if (r != null && r.active()) {
                     dlHadActive = true;
+                    boolean apkFile = r.title != null
+                            && r.title.toLowerCase(java.util.Locale.ROOT).endsWith(".apk");
                     int pct = r.pct();
-                    if (dlBtn != null) dlBtn.setText("下载中 " + pct + "%");
+                    if (dlBtn != null) dlBtn.setText(apkFile ? "下载中 " + pct + "%" : "下载中");
                     if (stateView != null) {
                         stateView.setTextColor(SUB);
-                        stateView.setText("下载中：" + r.title + "  " + pct + "%");
+                        stateView.setText(apkFile
+                                ? "下载中：" + r.title + "  " + pct + "%"
+                                : "下载中：" + r.title);
                     }
                 } else {
                     boolean had = dlHadActive;
                     dlHadActive = false;
                     if (dlBtn != null && dlBtn.getText().toString().startsWith("下载中")) {
-                        dlBtn.setText("↓  下载");
+                        dlBtn.setText("下载");
                     }
                     if (r != null && r.status == android.app.DownloadManager.STATUS_SUCCESSFUL) {
                         File f = Prefs.apkFile(DetailActivity.this, r.title);
@@ -679,7 +705,10 @@ public class DetailActivity extends Activity {
                                 actionBtn.setText(apk ? "安装" : "保存");
                                 actionBtn.setVisibility(View.VISIBLE);
                             }
-                            if (dlBtn != null && !DlProgress.isPreparing(repo)) dlBtn.setText("↓  下载");
+                            if (saveBtn != null) {
+                                saveBtn.setVisibility(apk ? View.VISIBLE : View.GONE);
+                            }
+                            if (dlBtn != null && !DlProgress.isPreparing(repo)) dlBtn.setText("下载");
                         }
                         if (stateView != null) {
                             String cur = stateView.getText() == null ? "" : stateView.getText().toString();
@@ -697,12 +726,8 @@ public class DetailActivity extends Activity {
 
     void startSaveFile(File f) {
         try {
-            Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
-            i.addCategory(Intent.CATEGORY_OPENABLE);
-            i.setType(FileOpen.mime(f));
-            i.putExtra(Intent.EXTRA_TITLE, f.getName());
             pendingSaveFile = f;
-            startActivityForResult(i, 7792);
+            FolderSave.pick(this, f, 7792);
         } catch (Exception e) {
             Toast.makeText(this, "打开保存位置失败：" + e.getMessage(), Toast.LENGTH_SHORT).show();
         }
@@ -715,23 +740,11 @@ public class DetailActivity extends Activity {
         File src = pendingSaveFile;
         pendingSaveFile = null;
         if (res != RESULT_OK || data == null || data.getData() == null) return;
-        if (src == null || !src.exists()) return;
-        java.io.FileInputStream in = null;
-        java.io.OutputStream os = null;
         try {
-            os = getContentResolver().openOutputStream(data.getData());
-            if (os == null) throw new Exception("目标位置不可写入");
-            in = new java.io.FileInputStream(src);
-            byte[] buf = new byte[16384];
-            int n;
-            while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
-            os.flush();
-            Toast.makeText(this, "已保存：" + src.getName(), Toast.LENGTH_SHORT).show();
+            String msg = FolderSave.save(this, data, src);
+            if (msg != null) Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
         } catch (Exception e) {
             Toast.makeText(this, "保存失败：" + e.getMessage(), Toast.LENGTH_SHORT).show();
-        } finally {
-            try { if (in != null) in.close(); } catch (Exception ignore) {}
-            try { if (os != null) os.close(); } catch (Exception ignore) {}
         }
     }
 
@@ -868,7 +881,8 @@ public class DetailActivity extends Activity {
         }
         leaving = true;
         float w = getResources().getDisplayMetrics().widthPixels;
-        pageRoot.animate().translationX(w).setDuration(180).withEndAction(new Runnable() {
+        pageRoot.animate().translationX(w).setDuration(Nav.EXIT_MS)
+                .setInterpolator(Nav.EASE).withEndAction(new Runnable() {
             public void run() {
                 doFinish();
             }

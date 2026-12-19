@@ -2,6 +2,7 @@ package cc.ghstore;
 
 import android.app.Activity;
 import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
 import android.os.Build;
 import android.view.View;
 import android.view.Window;
@@ -45,7 +46,8 @@ public class Bars {
                     int top, bottom, left, right;
                     if (Build.VERSION.SDK_INT >= 30) {
                         android.graphics.Insets i = ins.getInsets(
-                                WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                                WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout()
+                                        | WindowInsets.Type.ime());
                         top = i.top;
                         bottom = i.bottom;
                         left = i.left;
@@ -61,6 +63,28 @@ public class Bars {
                 }
             });
             root.requestApplyInsets();
+        } catch (Exception ignore) {
+        }
+    }
+
+    /**
+     * 内嵌页面使用：禁用子 Activity 自己的窗口 decor 适配，避免它再次预留一条状态栏高度，
+     * 露出黑色子窗口背景；系统栏内边距统一由 DockHostActivity 提供。
+     */
+    public static void embedded(Activity a) {
+        try {
+            Window w = a.getWindow();
+            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            w.setStatusBarColor(Color.TRANSPARENT);
+            w.setNavigationBarColor(Color.TRANSPARENT);
+            if (Build.VERSION.SDK_INT >= 30) {
+                w.setDecorFitsSystemWindows(false);
+            } else {
+                View dv = w.getDecorView();
+                dv.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                        | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                        | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+            }
         } catch (Exception ignore) {
         }
     }

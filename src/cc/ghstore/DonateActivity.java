@@ -47,8 +47,7 @@ public class DonateActivity extends Activity {
         Nav.pendingEnterDir = 0;
         if (pageRoot == null) return;
         float w = getResources().getDisplayMetrics().widthPixels;
-        pageRoot.setTranslationX(d * w);
-        pageRoot.animate().translationX(0).setDuration(200).start();
+        Nav.enter(pageRoot, d * w);
     }
 
     int dp(int v) {
@@ -212,7 +211,8 @@ public class DonateActivity extends Activity {
         }
         leaving = true;
         float w = getResources().getDisplayMetrics().widthPixels;
-        pageRoot.animate().translationX(w).setDuration(180).withEndAction(new Runnable() {
+        pageRoot.animate().translationX(w).setDuration(Nav.EXIT_MS)
+                .setInterpolator(Nav.EASE).withEndAction(new Runnable() {
             public void run() {
                 doFinish();
             }

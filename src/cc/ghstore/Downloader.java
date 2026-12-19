@@ -95,6 +95,7 @@ public class Downloader {
         long id = dm.enqueue(req);
         Prefs.putDownload(c, id, a.name, repo,
                 new File(c.getExternalFilesDir(null), "apk/" + fname).getAbsolutePath(), version);
+        Prefs.putDownloadSize(c, id, a.size);
         StatsClient.reportDownload(c, repo);
         return id;
     }

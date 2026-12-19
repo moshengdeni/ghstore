@@ -91,13 +91,20 @@ public class DownloadActivity extends Activity implements Dock.Host {
     }
 
     void playEnter() {
+        if (Dock.isEmbedded(this)) { if (root != null) { root.animate().cancel(); root.setTranslationX(0f); root.setAlpha(1f); } return; }
         int d = Nav.pendingEnterDir;
-        if (d == 0 || root == null) return;
+        boolean full = Nav.pendingFullSlide;
         Nav.pendingEnterDir = 0;
-        root.setTranslationX(dp(24) * d);
-        root.setAlpha(0.94f);
-        root.animate().translationX(0f).alpha(1f).setDuration(220)
-                .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+        Nav.pendingFullSlide = false;
+        if (root == null) return;
+        if (!full || d == 0) {
+            root.animate().cancel();
+            root.setTranslationX(0f);
+            root.setAlpha(1f);
+            return;
+        }
+        float w = getResources().getDisplayMetrics().widthPixels;
+        Nav.enter(root, d * w);
     }
 
     String chanLabel() {
@@ -212,7 +219,7 @@ public class DownloadActivity extends Activity implements Dock.Host {
     void buildUi() {
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackground(Glass.bg(this));
+        root.setBackground(Dock.isEmbedded(this) ? null : Glass.bg(this));
         root.setFitsSystemWindows(false);
 
         FrameLayout top = new FrameLayout(this);
@@ -285,12 +292,12 @@ public class DownloadActivity extends Activity implements Dock.Host {
         root.addView(contentWrap, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
         FrameLayout shell = new FrameLayout(this);
-        shell.setBackground(Glass.bg(this));
+        shell.setBackgroundColor(0x00000000);
         shell.addView(root, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-        Dock.overlay(shell, this, Dock.DOWNLOAD);
+        if (!Dock.isEmbedded(this)) Dock.overlay(shell, this, Dock.DOWNLOAD);
         setContentView(shell);
-        Bars.full(this, shell);
+        if (Dock.isEmbedded(this)) Bars.embedded(this); else Bars.full(this, root);
     }
 
     // ------------------------------------------------------------ 数据
@@ -308,6 +315,7 @@ public class DownloadActivity extends Activity implements Dock.Host {
                     it.name = c.getString(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE));
                     it.done = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR));
                     it.total = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES));
+                    if (it.total <= 0) it.total = Prefs.dlSize(this, it.id);
                     it.url = c.getString(c.getColumnIndexOrThrow(DownloadManager.COLUMN_URI));
                     String repo = Prefs.dlRepo(this, it.id);
                     it.repo = repo == null ? "" : repo;
@@ -375,6 +383,9 @@ public class DownloadActivity extends Activity implements Dock.Host {
         int s = unzipping.size();
         for (Item it : items) {
             int pct = it.total > 0 ? (int) (it.done * 100 / it.total) : 0;
+            boolean apkFile = it.name != null
+                    && it.name.toLowerCase(java.util.Locale.ROOT).endsWith(".apk");
+            if (!apkFile) pct = 0;
             s = s * 31 + it.status * 7 + pct + it.name.hashCode();
         }
         return s;
@@ -640,24 +651,32 @@ public class DownloadActivity extends Activity implements Dock.Host {
         card.addView(subTv);
 
         if (active) {
-            int pct = it.total > 0 ? (int) (it.done * 100 / it.total) : 0;
-            ProgressBar pb = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-            pb.setMax(100);
-            pb.setProgress(pct);
-            pb.setProgressTintList(android.content.res.ColorStateList.valueOf(ACC));
-            pb.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(LINE));
-            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, dp(6));
-            plp.topMargin = dp(9);
-            card.addView(pb, plp);
-            String sp = it.speed > 0 ? formatSpeed(it.speed) : "0 KB/s";
-            String eta = it.etaSec >= 0 ? ("  剩余 " + formatEta(it.etaSec)) : "  剩余 计算中";
-            String sizeTxt = it.done > 0
-                    ? "  " + size(it.done) + " / " + (it.total > 0 ? size(it.total) : "?") : "";
-            TextView row = tv(pct + "%" + sizeTxt + "  " + sp + eta, 12, SUB, false);
-            row.setFontFeatureSettings("tnum");
-            row.setPadding(0, dp(5), 0, 0);
-            card.addView(row);
+            boolean apkFile = it.name != null
+                    && it.name.toLowerCase(java.util.Locale.ROOT).endsWith(".apk");
+            if (apkFile) {
+                int pct = it.total > 0 ? (int) (it.done * 100 / it.total) : 0;
+                ProgressBar pb = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+                pb.setMax(100);
+                pb.setProgress(pct);
+                pb.setProgressTintList(android.content.res.ColorStateList.valueOf(ACC));
+                pb.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(LINE));
+                LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, dp(6));
+                plp.topMargin = dp(9);
+                card.addView(pb, plp);
+                String sp = it.speed > 0 ? formatSpeed(it.speed) : "0 KB/s";
+                String eta = it.etaSec >= 0 ? ("  剩余 " + formatEta(it.etaSec)) : "  剩余 计算中";
+                String sizeTxt = it.done > 0
+                        ? "  " + size(it.done) + " / " + (it.total > 0 ? size(it.total) : "?") : "";
+                TextView row = tv(pct + "%" + sizeTxt + "  " + sp + eta, 12, SUB, false);
+                row.setFontFeatureSettings("tnum");
+                row.setPadding(0, dp(5), 0, 0);
+                card.addView(row);
+            } else {
+                TextView row = tv("下载中", 12, SUB, false);
+                row.setPadding(0, dp(6), 0, 0);
+                card.addView(row);
+            }
         } else if (failedRow) {
             TextView f = tv("下载失败，点重试再次自动选最快通道", 10, ERR, false);
             f.setPadding(0, dp(6), 0, 0);
@@ -859,44 +878,25 @@ public class DownloadActivity extends Activity implements Dock.Host {
             return;
         }
         try {
-            Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
-            i.addCategory(Intent.CATEGORY_OPENABLE);
-            i.setType(FileOpen.mime(it.file));
-            i.putExtra(Intent.EXTRA_TITLE, it.file.getName());
             pendingSaveFile = it.file;
-            startActivityForResult(i, REQ_SAVE);
+            FolderSave.pick(this, it.file, REQ_SAVE);
         } catch (Exception e) {
-            toast("无法打开保存位置选择器：" + e.getMessage());
+            toast("打开保存位置失败：" + e.getMessage());
         }
     }
 
     @Override
-    protected void onActivityResult(int req, int res, Intent data) {
+    public void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
         if (req != REQ_SAVE) return;
         File src = pendingSaveFile;
         pendingSaveFile = null;
         if (res != RESULT_OK || data == null || data.getData() == null) return;
-        if (src == null || !src.exists()) {
-            toast("源文件不存在");
-            return;
-        }
-        java.io.FileInputStream in = null;
-        java.io.OutputStream os = null;
         try {
-            os = getContentResolver().openOutputStream(data.getData());
-            if (os == null) throw new Exception("无法写入目标位置");
-            in = new java.io.FileInputStream(src);
-            byte[] buf = new byte[16384];
-            int n;
-            while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
-            os.flush();
-            toast("已保存：" + src.getName());
+            String msg = FolderSave.save(this, data, src);
+            if (msg != null) toast(msg);
         } catch (Exception e) {
             toast("保存失败：" + e.getMessage());
-        } finally {
-            try { if (in != null) in.close(); } catch (Exception ignore) {}
-            try { if (os != null) os.close(); } catch (Exception ignore) {}
         }
     }
 
@@ -952,9 +952,10 @@ public class DownloadActivity extends Activity implements Dock.Host {
         }
         leaving = true;
         int ret = Nav.enterForward ? -1 : 1;
-        Nav.pendingEnterDir = ret;
+        Nav.pendingEnterDir = 0;
         float w = c.getWidth();
-        c.animate().translationX(-ret * w).setDuration(180).withEndAction(new Runnable() {
+        c.animate().translationX(-ret * w).setDuration(Nav.EXIT_MS)
+                .setInterpolator(Nav.EASE).withEndAction(new Runnable() {
             public void run() {
                 doFinish();
             }

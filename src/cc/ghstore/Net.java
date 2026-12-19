@@ -112,6 +112,7 @@ public class Net {
             }
             int code = c.getResponseCode();
             if (code == 404) throw new IOException("仓库或版本不存在");
+            if (code == 451) throw new IOException("该项目已被 GitHub 屏蔽或已删除");
             if (code == 401) throw new IOException("Token 无效，请重新填写");
             if (code == 403 || code == 429) {
                 String msg = readAll(c.getErrorStream());

@@ -116,6 +116,14 @@ public class SearchActivity extends Activity {
         return Glass.make(this, fill, stroke, 20, false);
     }
 
+    Drawable outline(int color) {
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+        g.setColor(0x00000000);
+        g.setCornerRadius(dp(999));
+        g.setStroke(Math.max(1, dp(1)), color);
+        return g;
+    }
+
     TextView tv(String s, int sp, int color, boolean bold) {
         TextView t = new TextView(this);
         t.setText(s);
@@ -132,7 +140,7 @@ public class SearchActivity extends Activity {
         root.setFitsSystemWindows(false);
 
         FrameLayout top = new FrameLayout(this);
-        top.setBackgroundColor(Glass.navColor(this));
+        top.setBackgroundColor(0x00000000);
         top.setPadding(dp(14), dp(12), dp(14), dp(2));
         TextView back = tv("‹ 返回", 15, TXT, false);
         back.setPadding(dp(4), dp(6), dp(12), dp(6));
@@ -153,7 +161,7 @@ public class SearchActivity extends Activity {
         root.addView(top);
 
         LinearLayout searchRow = new LinearLayout(this);
-        searchRow.setBackgroundColor(Glass.navColor(this));
+        searchRow.setBackgroundColor(0x00000000);
         searchRow.setOrientation(LinearLayout.HORIZONTAL);
         searchRow.setGravity(Gravity.CENTER_VERTICAL);
         searchRow.setPadding(dp(16), dp(8), dp(16), dp(4));
@@ -165,7 +173,7 @@ public class SearchActivity extends Activity {
         search.setSingleLine(true);
         search.setText(query);
         search.setPadding(dp(16), dp(10), dp(16), dp(10));
-        search.setBackground(pill(CARD, LINE));
+        search.setBackground(outline(LINE));
         search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
         search.setInputType(InputType.TYPE_CLASS_TEXT);
         search.setOnEditorActionListener(new TextView.OnEditorActionListener() {
@@ -196,7 +204,7 @@ public class SearchActivity extends Activity {
 
         // ---- 筛选（默认折叠，点击展开/收起带动画） ----
         LinearLayout filterBar = new LinearLayout(this);
-        filterBar.setBackgroundColor(Glass.navColor(this));
+        filterBar.setBackgroundColor(0x00000000);
         filterBar.setOrientation(LinearLayout.HORIZONTAL);
         filterBar.setGravity(Gravity.CENTER_VERTICAL);
         filterBar.setPadding(dp(16), dp(2), dp(16), dp(2));
@@ -237,7 +245,7 @@ public class SearchActivity extends Activity {
         filterToggle.setGravity(Gravity.CENTER);
         filterToggle.setSingleLine(true);
         filterToggle.setPadding(0, 0, 0, 0);
-        filterToggle.setBackground(pill(CARD, LINE));
+        filterToggle.setBackground(outline(LINE));
         PressFx.attach(filterToggle);
         filterToggle.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
@@ -273,31 +281,25 @@ public class SearchActivity extends Activity {
         listBox.setOrientation(LinearLayout.VERTICAL);
         listBox.setPadding(dp(Design.SPACE_16), dp(Design.SPACE_4),
                 dp(Design.SPACE_16), dp(Design.SPACE_24));
-        FrameLayout listWrap = new FrameLayout(this);
+        final TopFadeLayout listWrap = new TopFadeLayout(this);
+        listWrap.setFadeHeight(dp(20));
         listWrap.addView(scroll, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-        final View topFade = new View(this);
-        topFade.setBackground(Glass.topFade(Glass.navColor(this)));
-        topFade.setAlpha(0f);
-        FrameLayout.LayoutParams fadeLp = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, dp(28));
-        fadeLp.gravity = Gravity.TOP;
-        listWrap.addView(topFade, fadeLp);
         root.addView(listWrap, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
         scroll.setOnScrollListener(new PullScrollView.OnScroll() {
             public void onScrollChanged(int l, int sy, int oldl, int oldy) {
-                topFade.setAlpha(Math.min(1f, sy / (float) dp(24)));
+                listWrap.setFadeActive(sy > 0);
                 checkBottom();
             }
         });
 
         FrameLayout shell = new FrameLayout(this);
-        shell.setBackground(Glass.bg(this));
+        shell.setBackgroundColor(0x00000000);
         shell.addView(root, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         setContentView(shell);
-        Bars.full(this, shell);
+        Bars.full(this, root);
         ui.postDelayed(new Runnable() {
             public void run() {
                 uiReady = true;
@@ -314,8 +316,7 @@ public class SearchActivity extends Activity {
         if (d == 0) d = 1;
         else Nav.pendingEnterDir = 0;
         float w = getResources().getDisplayMetrics().widthPixels;
-        root.setTranslationX(d * w);
-        root.animate().translationX(0).setDuration(200).start();
+        Nav.enter(root, d * w);
     }
 
     @Override
@@ -727,6 +728,16 @@ public class SearchActivity extends Activity {
     }
 
     void loadPage() {
+        if (Gh.containsBlockWord(query)) {
+            loadingPage = false;
+            hasMore = false;
+            items.clear();
+            cardList.clear();
+            listBox.removeAllViews();
+            setFoot(1, "无结果");
+            scroll.finishRefresh();
+            return;
+        }
         if (loadingPage || !hasMore) return;
         loadingPage = true;
         setFoot(0, "加载中…");
@@ -739,6 +750,7 @@ public class SearchActivity extends Activity {
             List<Gh.Repo> cached = Gh.cachedSearch(this, q, next, 20,
                     sortKey(), orderKey(), fLang, fStars, fDays);
             if (cached != null) {
+                cached = SafetyFilter.applyCached(this, cached);
                 for (Gh.Repo r : cached) {
                     if (!passFilter(r)) continue;
                     if (containsFull(r.full)) continue;
@@ -767,6 +779,7 @@ public class SearchActivity extends Activity {
                                     sortKey(), orderKey(), fLang, fStars, fDays);
                         } catch (Exception ignore) {
                         }
+                        if (first != null) first = SafetyFilter.reviewBlocking(SearchActivity.this, first);
                         final List<Gh.Repo> ff = first;
                         ui.post(new Runnable() {
                             public void run() {
@@ -825,6 +838,7 @@ public class SearchActivity extends Activity {
                 } catch (Exception e) {
                     err = e.getMessage() == null ? "搜索失败" : e.getMessage();
                 }
+                if (list != null) list = SafetyFilter.reviewBlocking(SearchActivity.this, list);
                 fullDone.set(true);
                 final List<Gh.Repo> out = list;
                 final String e2 = err;
@@ -911,17 +925,21 @@ public class SearchActivity extends Activity {
                     }
                     if (c.extPrep) {
                         c.extPrep = false;
-                        c.dlBtn.setText("↓  下载");
+                        c.dlBtn.setText("下载");
                         if (c.status != null) c.status.setVisibility(View.GONE);
                     }
                     DlProgress.Row r = latest.get(c.full);
                     if (r != null && r.active()) {
                         c.extActive = true;
-                        c.dlBtn.setText(r.pct() + "%");
+                        boolean isApkFile = r.title != null
+                                && r.title.toLowerCase(java.util.Locale.ROOT).endsWith(".apk");
+                        c.dlBtn.setText(isApkFile ? r.pct() + "%" : "下载中");
                         if (c.status != null) {
                             c.status.setVisibility(View.VISIBLE);
                             c.status.setTextColor(SUB);
-                            c.status.setText("下载中：" + r.title + "  " + r.pct() + "%");
+                            c.status.setText(isApkFile
+                                    ? "下载中：" + r.title + "  " + r.pct() + "%"
+                                    : "下载中：" + r.title);
                         }
                     } else if (r != null && r.status == android.app.DownloadManager.STATUS_SUCCESSFUL) {
                         File f = Prefs.apkFile(SearchActivity.this, r.title);
@@ -934,6 +952,8 @@ public class SearchActivity extends Activity {
                             else if (ln.endsWith(".zip")) kind = 2;
                             a.kind = kind;
                             c.curAsset = a;
+                            c.doneFile = f;
+                            if (c.saveBtn != null) c.saveBtn.setVisibility(View.VISIBLE);
                             c.dlBtn.setText(kind == 2 ? "解压" : (kind == 1 ? "安装" : "打开"));
                             if (c.status != null) {
                                 c.status.setVisibility(View.VISIBLE);
@@ -942,12 +962,12 @@ public class SearchActivity extends Activity {
                             }
                             c.extActive = false;
                         } else if (c.extActive) {
-                            c.dlBtn.setText("↓  下载");
+                            c.dlBtn.setText("下载");
                             c.extActive = false;
                         }
                     } else {
                         if (c.extActive && c.dlBtn.getText().toString().endsWith("%")) {
-                            c.dlBtn.setText("↓  下载");
+                            c.dlBtn.setText("下载");
                             if (c.status != null && c.status.getText().toString().startsWith("下载中")) {
                                 c.status.setVisibility(View.GONE);
                             }
@@ -979,6 +999,7 @@ public class SearchActivity extends Activity {
         CacheWarmer.warm(getApplicationContext(), fs);
     }
 
+
     void checkBottom() {
         View child = scroll.getChildAt(0);
         if (child == null) return;
@@ -990,7 +1011,8 @@ public class SearchActivity extends Activity {
     class RepoCard {
         String full;
         LinearLayout box, wrap;
-        TextView title, desc, status, dlBtn;
+        TextView title, desc, status, dlBtn, saveBtn;
+        File doneFile;
         Gh.Asset curAsset;
         String curVersion;
         int curChannel, curTry;
@@ -1033,8 +1055,7 @@ public class SearchActivity extends Activity {
         c.title.setEllipsize(TextUtils.TruncateAt.MIDDLE);
         head.addView(c.title, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         TextView star = tv(stars >= 0 ? ("★ " + Gh.starText(stars)) : "★ …", 11, GOLD, false);
-        star.setPadding(dp(8), dp(3), dp(8), dp(3));
-        star.setBackground(pill(0x22E3B341, 0));
+        star.setPadding(dp(4), dp(3), 0, dp(3));
         star.setVisibility(View.VISIBLE);
         head.addView(star);
         c.box.addView(head);
@@ -1042,26 +1063,45 @@ public class SearchActivity extends Activity {
         TextView repoLine = tv(r.full, 11, DIM, false);
         repoLine.setSingleLine(true);
         repoLine.setEllipsize(TextUtils.TruncateAt.MIDDLE);
-        repoLine.setPadding(0, dp(2), 0, 0);
+        repoLine.setPadding(0, dp(3), 0, 0);
         c.box.addView(repoLine);
 
         String sub = r.desc == null ? "" : r.desc;
         c.desc = tv(sub.isEmpty() ? "（没有简介）" : sub, 12, SUB, false);
-        c.desc.setPadding(0, dp(5), 0, 0);
+        c.desc.setPadding(0, dp(6), 0, 0);
         c.desc.setSingleLine(false);
         c.desc.setMinLines(2);
         c.desc.setMaxLines(2);
         c.desc.setEllipsize(TextUtils.TruncateAt.END);
         c.box.addView(c.desc);
 
-        c.dlBtn = tv("↓  下载", 14, ACC, true);
+        c.dlBtn = tv("下载", 14, ACC, true);
         c.dlBtn.setGravity(Gravity.CENTER);
         c.dlBtn.setPadding(dp(10), dp(11), dp(10), dp(11));
         c.dlBtn.setBackground(round(Glass.wash(ACC), 0, 16));
+        c.saveBtn = tv("保存", 14, ACC, true);
+        c.saveBtn.setGravity(Gravity.CENTER);
+        c.saveBtn.setPadding(dp(10), dp(11), dp(10), dp(11));
+        c.saveBtn.setBackground(round(0, LINE, 16));
+        c.saveBtn.setVisibility(View.GONE);
+        LinearLayout btnRow = new LinearLayout(this);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        btnRow.addView(c.dlBtn, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams sblp = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        sblp.leftMargin = dp(8);
+        btnRow.addView(c.saveBtn, sblp);
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         dlp.topMargin = dp(11);
-        c.box.addView(c.dlBtn, dlp);
+        c.box.addView(btnRow, dlp);
+        PressFx.attach(c.saveBtn);
+        c.saveBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                if (c.doneFile != null && c.doneFile.exists()) startSaveFile(c.doneFile);
+            }
+        });
         c.status = tv("", 11, SUB, false);
         c.status.setPadding(0, dp(7), 0, 0);
         c.status.setVisibility(View.GONE);
@@ -1098,6 +1138,33 @@ public class SearchActivity extends Activity {
         cardList.add(c);
     }
 
+    static final int REQ_SAVE = 7793;
+    File pendingSaveFile;
+
+    void startSaveFile(File f) {
+        try {
+            pendingSaveFile = f;
+            FolderSave.pick(this, f, REQ_SAVE);
+        } catch (Exception e) {
+            toast("打开保存位置失败：" + e.getMessage());
+        }
+    }
+
+    @Override
+    public void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req != REQ_SAVE) return;
+        File src = pendingSaveFile;
+        pendingSaveFile = null;
+        if (res != RESULT_OK || data == null || data.getData() == null) return;
+        try {
+            String msg = FolderSave.save(this, data, src);
+            if (msg != null) toast(msg);
+        } catch (Exception e) {
+            toast("保存失败：" + e.getMessage());
+        }
+    }
+
     void openDetail(String full) {
         Intent i = new Intent(this, DetailActivity.class);
         i.putExtra("repo", full);
@@ -1117,7 +1184,7 @@ public class SearchActivity extends Activity {
             c.extPrep = false;
             c.extActive = false;
             c.dlBtn.setEnabled(true);
-            c.dlBtn.setText("↓  下载");
+            c.dlBtn.setText("下载");
             if (c.status != null) {
                 c.status.setVisibility(View.VISIBLE);
                 c.status.setTextColor(SUB);
@@ -1128,6 +1195,8 @@ public class SearchActivity extends Activity {
         if (c.curAsset != null) {
             File f = Prefs.apkFile(this, c.curAsset.name);
             if (f.exists() && f.length() > 0) {
+                c.doneFile = f;
+                if (c.saveBtn != null) c.saveBtn.setVisibility(View.VISIBLE);
                 if (c.curAsset.isZip()) openZip(c, f);
                 else if (c.curAsset.isApk()) install(f);
                 else FileOpen.openOrShare(this, f);
@@ -1145,6 +1214,7 @@ public class SearchActivity extends Activity {
         c.curAsset = a;
         c.curVersion = version;
         c.curTry = 0;
+        if (c.saveBtn != null) c.saveBtn.setVisibility(View.GONE);
         c.status.setVisibility(View.VISIBLE);
         c.status.setTextColor(SUB);
         c.status.setText("检测最快通道…");
@@ -1159,7 +1229,7 @@ public class SearchActivity extends Activity {
                 c.dlBtn.setEnabled(true);
                 c.status.setTextColor(SUB);
                 c.status.setText("通道 " + Net.DL_NAMES[ch] + "  下载中 " + a.name);
-                c.dlBtn.setText("0%");
+                c.dlBtn.setText(a.isApk() ? "0%" : "下载中");
                 tickDownloads();
             }
 
@@ -1172,7 +1242,7 @@ public class SearchActivity extends Activity {
                     c.status.setTextColor(ERR);
                     c.status.setText("下载失败：" + msg);
                 }
-                c.dlBtn.setText("↓  下载");
+                c.dlBtn.setText("下载");
             }
         });
     }
@@ -1265,11 +1335,19 @@ public class SearchActivity extends Activity {
                                     retryDownload(c, next, att + 1);
                                     continue;
                                 }
-                                c.dlBtn.setText("↓  下载");
+                                c.dlBtn.setText("下载");
                                 c.status.setTextColor(ERR);
                                 c.status.setText("下载失败，再点一次重试");
-                            } else if (total > 0) {
-                                c.dlBtn.setText((done * 100 / total) + "%");
+                            } else {
+                                boolean apkFile = c.curAsset != null && c.curAsset.isApk();
+                                if (!apkFile) {
+                                    c.dlBtn.setText("下载中");
+                                } else {
+                                    long useTotal = total > 0 ? total
+                                            : (c.curAsset != null ? c.curAsset.size : 0);
+                                    c.dlBtn.setText(useTotal > 0
+                                            ? Math.min(99, done * 100 / useTotal) + "%" : "下载中");
+                                }
                             }
                         }
                     }
@@ -1286,7 +1364,7 @@ public class SearchActivity extends Activity {
                     activeChan.remove(aid);
                     if (gc != null && gc.dlBtn != null) {
                         String gt = gc.dlBtn.getText().toString();
-                        if (gt.endsWith("%") || "准备中".equals(gt)) gc.dlBtn.setText("↓  下载");
+                        if (gt.endsWith("%") || "准备中".equals(gt) || "下载中".equals(gt)) gc.dlBtn.setText("下载");
                         if (gc.status != null) {
                             gc.status.setTextColor(SUB);
                             gc.status.setText("已取消下载");
@@ -1367,7 +1445,8 @@ public class SearchActivity extends Activity {
         }
         leaving = true;
         float w = getResources().getDisplayMetrics().widthPixels;
-        root.animate().translationX(w).setDuration(180).withEndAction(new Runnable() {
+        root.animate().translationX(w).setDuration(Nav.EXIT_MS)
+                .setInterpolator(Nav.EASE).withEndAction(new Runnable() {
             public void run() {
                 doFinish();
             }

@@ -73,6 +73,8 @@ public class Gh {
         public String raw;
         public List<Asset> apks = new ArrayList<Asset>();
         public String error;
+        /** GitHub 官方标记为不可用/屏蔽 */
+        public boolean blocked;
     }
 
     public static class Comment {
@@ -288,12 +290,14 @@ public class Gh {
         Detail d = new Detail();
         d.full = full;
         final String[] repoBody = {null};
+        final String[] repoErr = {null};
         final String[] readmeBody = {null};
         final String[] issuesBody = {null};
         final String[] branch = {"main"};
         Thread t1 = new Thread(new Runnable() {
             public void run() {
-                try { repoBody[0] = Net.api("/repos/" + full); } catch (Exception e) { repoBody[0] = null; }
+                try { repoBody[0] = Net.api("/repos/" + full); }
+                catch (Exception e) { repoBody[0] = null; repoErr[0] = e.getMessage(); }
             }
         });
         Thread t2 = new Thread(new Runnable() {
@@ -314,11 +318,18 @@ public class Gh {
         try { t2.join(12000); } catch (Exception ignore) {}
         try { t3.join(12000); } catch (Exception ignore) {}
         if (repoBody[0] == null) {
-            d.error = "网络错误";
+            String em = repoErr[0] == null ? "" : repoErr[0];
+            d.error = (em.contains("不存在") || em.contains("屏蔽") || em.contains("451")
+                    || em.toLowerCase(java.util.Locale.ROOT).contains("blocked"))
+                    ? "该项目已被 GitHub 屏蔽或已删除" : "网络错误";
             return d;
         }
         try {
             JSONObject o = new JSONObject(repoBody[0]);
+            if (o.optBoolean("disabled", false) || o.optBoolean("blocked", false)) {
+                d.error = "该项目已被 GitHub 屏蔽";
+                return d;
+            }
             d.desc = o.optString("description", "");
             if ("null".equals(d.desc)) d.desc = "";
             d.stars = o.optLong("stargazers_count", 0);
@@ -901,8 +912,7 @@ public class Gh {
         }
         List<Repo> list = parseItems(body);
         LAST_RAW_COUNT.set(list.size());
-        List<Repo> filtered = filterJunk(list);
-        return filtered.isEmpty() ? list : filtered;
+        return filterJunk(list);
     }
 
     public static List<Repo> related(List<Repo> in, String kw) {
@@ -933,12 +943,81 @@ public class Gh {
     /** 过滤乱码 / 灌水 / 无意义项目。 */
     public static List<Repo> filterJunk(List<Repo> in) {
         List<Repo> out = new ArrayList<Repo>();
-        for (Repo r : in) if (!isJunk(r)) out.add(r);
+        for (Repo r : in) {
+            if (r == null || r.blocked) continue;
+            if (!isJunk(r)) out.add(r);
+        }
         return out;
+    }
+
+    /** 用户指定屏蔽词：仓库名、作者名、简介或 topics 命中即过滤。 */
+    public static final String[] BLOCK_WORDS = {
+            "cirosantilli", "戊边", "戍边", "戌边", "边防", "李鹏", "刁进平", "习尽评",
+            "刁进评", "刁进平吓抬", "习尽评吓台", "刁进评下台", "下台", "吓台", "吓抬", "毛泽东",
+            "周恩来", "刘少奇", "朱德", "彭德怀", "林彪", "刘伯承", "陈毅", "贺龙",
+            "聂荣臻", "徐向前", "罗荣桓", "叶剑英", "李大钊", "陈独秀", "孙中山", "孙文",
+            "孙逸仙", "邓小平", "陈云", "江泽民", "朱镕基", "李瑞环", "尉健行", "李岚清",
+            "胡锦涛", "罗干", "温家宝", "吴邦国", "曾庆红", "贾庆林", "黄菊", "吴官正",
+            "李长春", "吴仪", "回良玉", "曾培炎", "曹刚川", "唐家璇", "华建敏", "陈至立",
+            "张德江", "俞正声", "王乐泉", "刘云山", "王刚", "王兆国", "刘淇", "贺国强",
+            "郭伯雄", "胡耀邦", "习近平", "李克强", "张高丽", "刘延东", "彭丽媛", "王岐山",
+            "华国锋", "曾荫权", "习大大", "吴帮国", "无帮国", "无邦国", "无帮过", "瘟家宝",
+            "假庆林", "甲庆林", "假青林", "离长春", "习远平", "袭近平", "李磕墙", "贺过墙",
+            "和锅枪", "胡主席", "习主席", "毛主席", "布什", "布莱尔", "小泉", "纯一郎",
+            "萨马兰奇", "安南", "阿拉法特", "普京", "默克尔", "克林顿", "里根", "尼克松",
+            "林肯", "杜鲁门", "赫鲁晓夫", "列宁", "斯大林", "马克思", "恩格斯", "金正日",
+            "金日成", "萨达姆", "胡志明", "西哈努克", "希拉克", "撒切尔", "阿罗约", "曼德拉",
+            "卡斯特罗", "富兰克林", "华盛顿", "艾森豪威尔", "拿破仑", "亚历山大", "路易", "拉姆斯菲尔德",
+            "劳拉", "鲍威尔", "奥巴马", "梅德韦杰夫", "金正恩", "安倍晋三", "本拉登", "奥马尔",
+            "柴玲", "达赖", "达赖喇嘛", "江青", "张春桥", "姚文元", "王洪文", "东条英机",
+            "希特勒", "墨索里尼", "冈村秀树", "冈村宁次", "高丽朴", "赵紫阳", "王丹", "沃尔开西",
+            "李洪志", "李大师", "赖昌星", "马加爵", "班禅", "额尔德尼", "山本五十六", "阿扁",
+            "阿扁万岁", "热那亚", "薄熙来", "周永康", "王立军", "令计划", "默罕默德", "徐才厚",
+            "粥永康", "轴永康", "肘永康", "周健康", "粥健康", "周小康", "陈良宇", "李登辉",
+            "连战", "宋楚瑜", "吕秀莲", "郁慕明", "蒋介石", "蒋中正", "蒋经国", "马英九",
+            "新疆势力", "港独", "香港", "乱港", "和平示威", "黑色恐怖", "反蒙面法", "香港人权与民主法案",
+            "戴耀廷", "陈健民", "朱耀明", "罗冠聪", "林昶佐", "香港问题", "反送中", "辱华",
+            "精日", "建国同志", "中联办", "民族自决", "六四", "六四运动", "东方闪电", "茉莉花",
+            "美国之音", "密宗", "民国", "民进党", "民运", "民主", "民主潮", "摩门教",
+            "纳粹", "南华早报", "南蛮", "明慧网", "起义", "亲民党", "瘸腿帮", "人民报",
+            "法轮功", "法轮大法", "打倒共产党", "台独万岁", "圣战", "示威", "台独", "台独分子",
+            "台联", "台湾民国", "台湾岛国", "台湾国", "台湾独立", "太子党", "天安门事件", "屠杀",
+            "新党", "新疆独立", "新疆分裂", "新疆国", "疆独", "西藏独立", "西藏分裂", "西藏国",
+            "藏独", "藏青会", "藏妇会", "学潮", "学运", "一党专政", "一中一台", "两个中国",
+            "一贯道", "游行", "圆满", "造反", "真善忍", "镇压", "政变", "政治",
+            "政治反对派", "政治犯", "中共", "共产党", "反党", "反共", "政府", "民主党",
+            "中国之春", "转法轮", "自焚", "共党", "共匪", "苏家屯", "基地组织", "塔利班",
+            "东亚病夫", "支那", "高治联", "高自联", "专政", "专制", "四人帮", "新闻管制",
+            "核工业基地", "核武器", "铀", "原子弹", "氢弹", "导弹", "核潜艇", "大参考",
+            "小参考", "国内动态清样", "东突", "中央电视台", "雪山狮子旗", "占领中环", "两国论", "一边一国",
+            "赤匪", "道教", "多维", "佛教", "佛祖", "释迦牟尼", "如来", "阿弥陀佛",
+            "观世音", "普贤", "文殊", "地藏", "河殇", "回教", "穆罕默德", "穆斯林",
+            "升天", "圣母", "耶和华", "耶稣", "伊斯兰", "真主安拉", "白莲教", "天主教",
+            "基督教", "东正教", "大法", "法轮", "真理教", "劳动党", "人民党", "国民大会党",
+            "自由民主党", "立宪民主党", "穆斯林联盟（谢里夫派）", "人民联盟", "民族主义党", "为泰党", "巫统", "人民公正党",
+            "人民行动党", "民主斗争党", "专业集团党", "自由党", "民族主义人民联盟", "共同民主党", "国民力量党", "利库德集团",
+            "工党", "正义与发展党", "共和人民党", "伊斯兰共和党", "共和党", "保守党", "基督教民主联盟", "基督教社会联盟",
+            "社会民主党", "联盟90/绿党", "复兴党", "社会党", "国民联盟", "统一党", "联邦共产党", "兄弟党",
+            "工人社会党", "温和党", "民族联合党", "法律与公正党", "公民纲领", "新民主党", "激进左翼联盟", "青年民主主义者联盟",
+            "正义党", "自由前进党", "劳工党", "革命制度党", "国家行动党", "红党", "民族党", "非洲人国民大会",
+            "民主联盟", "人民解放运动", "解放阵线党", "全体进步大会党", "人民民主党", "繁荣党", "联合民主联盟", "国家党",
+            "国民党", "过敏党", "国敏当"
+    };
+
+    public static boolean containsBlockWord(String q) {
+        if (q == null) return false;
+        String low = q.toLowerCase(Locale.ROOT);
+        for (String bw : BLOCK_WORDS) if (low.contains(bw)) return true;
+        return false;
     }
 
     public static boolean isJunk(Repo r) {
         if (r == null || r.full == null) return true;
+        String blockHay = (r.full + " " + (r.desc == null ? "" : r.desc)
+                + " " + (r.topics == null ? "" : r.topics)).toLowerCase(Locale.ROOT);
+        for (String bw : BLOCK_WORDS) {
+            if (blockHay.contains(bw)) return true;
+        }
         String[] parts = r.full.split("/");
         String name = parts.length > 1 ? parts[1] : r.full;
         String d = r.desc == null ? "" : r.desc;
@@ -1052,6 +1131,7 @@ public class Gh {
         r.language = o.optString("language", "");
         if ("null".equals(r.language)) r.language = "";
         r.pushedAt = o.optString("pushed_at", "");
+        r.blocked = o.optBoolean("disabled", false) || o.optBoolean("blocked", false);
         JSONObject owner = o.optJSONObject("owner");
         r.avatar = smallAvatar(owner != null ? owner.optString("avatar_url", "") : "");
         if (r.avatar.isEmpty()) {
@@ -1076,6 +1156,7 @@ public class Gh {
         Repo r = repoFromJson(new JSONObject(body));
         if (r == null) throw new java.io.IOException("仓库无法解析");
         if (r.full == null || r.full.isEmpty()) r.full = full;
+        if (r.blocked) throw new java.io.IOException("该项目已被 GitHub 屏蔽");
         return r;
     }
 

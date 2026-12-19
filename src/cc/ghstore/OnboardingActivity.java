@@ -72,7 +72,7 @@ public class OnboardingActivity extends Activity {
                         != android.content.pm.PackageManager.PERMISSION_GRANTED) {
                     requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 9102);
                 }
-                startActivity(new Intent(OnboardingActivity.this, MainActivity.class));
+                startActivity(new Intent(OnboardingActivity.this, DockHostActivity.class));
                 overridePendingTransition(0, 0);
                 finish();
             }

@@ -57,6 +57,7 @@ import java.util.concurrent.Executors;
 public class MainActivity extends Activity implements Dock.Host {
 
     static final int TAB_REC = 0, TAB_RANK = 1, TAB_SEARCH = 2, TAB_FAV = 3;
+    boolean rankMode = false;
     static final int PER_PAGE = 20;
     static final int FOOT_LOADING = 0, FOOT_END = 1, FOOT_ERR = 2;
 
@@ -94,6 +95,16 @@ public class MainActivity extends Activity implements Dock.Host {
     String footMsg = "";
     List<String> recBatch = null;
     boolean pendingRecRefresh = false;
+
+    static class TabState {
+        List<Gh.Repo> items;
+        int page;
+        boolean hasMore;
+        int scrollY;
+        int emptyPages;
+        boolean loaded;
+    }
+    final Map<Integer, TabState> tabStates = new HashMap<Integer, TabState>();
     boolean pullRefreshing = false;
     int pendingFootState = -1;
     String pendingFootMsg = "";
@@ -130,10 +141,12 @@ public class MainActivity extends Activity implements Dock.Host {
         Net.setApiIdx(Prefs.apiIdx(this));
         Net.token = Prefs.token(this);
         dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+        rankMode = getIntent() != null && getIntent().getBooleanExtra("rank_mode", false);
+        if (rankMode) tab = TAB_RANK;
         sig = Palette.sig(this);
         applyPalette();
         buildUi();
-        showTab(TAB_REC);
+        showTab(rankMode ? TAB_RANK : TAB_REC);
         UpdateChecker.checkOnLaunch(this);
         playIntro();
     }
@@ -154,13 +167,20 @@ public class MainActivity extends Activity implements Dock.Host {
     }
 
     void playEnter() {
+        if (Dock.isEmbedded(this)) { if (root != null) { root.animate().cancel(); root.setTranslationX(0f); root.setAlpha(1f); } return; }
         int d = Nav.pendingEnterDir;
-        if (d == 0 || root == null) return;
+        boolean full = Nav.pendingFullSlide;
         Nav.pendingEnterDir = 0;
-        root.setTranslationX(dp(24) * d);
-        root.setAlpha(0.94f);
-        root.animate().translationX(0f).alpha(1f).setDuration(220)
-                .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+        Nav.pendingFullSlide = false;
+        if (root == null) return;
+        if (!full || d == 0) {
+            root.animate().cancel();
+            root.setTranslationX(0f);
+            root.setAlpha(1f);
+            return;
+        }
+        float w = getResources().getDisplayMetrics().widthPixels;
+        Nav.enter(root, d * w);
     }
 
     float cardFactor(int idx) {
@@ -262,6 +282,14 @@ public class MainActivity extends Activity implements Dock.Host {
         return Glass.make(this, fill, stroke, 20, false);
     }
 
+    Drawable outline(int color) {
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+        g.setColor(0x00000000);
+        g.setCornerRadius(dp(999));
+        g.setStroke(Math.max(1, dp(1)), color);
+        return g;
+    }
+
     TextView tv(String text, int sp, int color, boolean bold) {
         TextView t = new TextView(this);
         t.setText(text);
@@ -274,13 +302,13 @@ public class MainActivity extends Activity implements Dock.Host {
     void buildUi() {
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackground(Glass.bg(this));
+        root.setBackground(Dock.isEmbedded(this) ? null : Glass.bg(this));
         root.setFitsSystemWindows(false);
 
         // 顶部导航区（标题+搜索+历史+标签）统一一块底色
         LinearLayout navWrap = new LinearLayout(this);
         navWrap.setOrientation(LinearLayout.VERTICAL);
-        navWrap.setBackgroundColor(Glass.navColor(this));
+        navWrap.setBackgroundColor(0x00000000);
         introNav = navWrap;
 
         // ---- 搜索行（主页顶部不再显示标题/图标，搜索框直接贴到状态栏下方） ----
@@ -296,7 +324,7 @@ public class MainActivity extends Activity implements Dock.Host {
         search.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         search.setSingleLine(true);
         search.setPadding(dp(16), dp(10), dp(16), dp(10));
-        search.setBackground(pill(CARD, LINE));
+        search.setBackground(outline(LINE));
         search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
         search.setInputType(InputType.TYPE_CLASS_TEXT);
         search.setOnEditorActionListener(new TextView.OnEditorActionListener() {
@@ -372,9 +400,22 @@ public class MainActivity extends Activity implements Dock.Host {
         tabBar.setPadding(dp(16), dp(6), dp(16), dp(2));
         tabBar.addView(tabRow, new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        TextView aiFilterBtn = tv("AI 筛选", 12, ACC, true);
+        aiFilterBtn.setPadding(dp(14), dp(7), dp(14), dp(7));
+        aiFilterBtn.setBackground(outline(ACC));
+        PressFx.attach(aiFilterBtn);
+        aiFilterBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                showAiFilterDialog();
+            }
+        });
+        LinearLayout.LayoutParams ailp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        ailp.rightMargin = dp(8);
+        tabBar.addView(aiFilterBtn, ailp);
         filterToggle = tv("筛选 ▾", 12, SUB, false);
         filterToggle.setPadding(dp(14), dp(7), dp(14), dp(7));
-        filterToggle.setBackground(pill(CARD, LINE));
+        filterToggle.setBackground(outline(LINE));
         PressFx.attach(filterToggle);
         filterToggle.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
@@ -407,6 +448,7 @@ public class MainActivity extends Activity implements Dock.Host {
                 if (pendingRecRefresh && tab == TAB_REC) {
                     pendingRecRefresh = false;
                     recBatch = Preset.recommended(MainActivity.this);
+                    tabStates.remove(TAB_REC);
                     showTab(TAB_REC);
                 } else {
                     pendingRecRefresh = false;
@@ -423,35 +465,26 @@ public class MainActivity extends Activity implements Dock.Host {
         listBox.setOrientation(LinearLayout.VERTICAL);
         listBox.setPadding(dp(16), dp(4), dp(16), dp(104));
 
-        final View[] fadeRef = new View[1];
-        scroll.setOnScrollListener(new PullScrollView.OnScroll() {
-            public void onScrollChanged(int l, int sy, int oldl, int oldy) {
-                if (fadeRef[0] != null) fadeRef[0].setAlpha(Math.min(1f, sy / (float) dp(24)));
-                checkBottom();
-            }
-        });
-
-        FrameLayout contentWrap = new FrameLayout(this);
+        final TopFadeLayout contentWrap = new TopFadeLayout(this);
+        contentWrap.setFadeHeight(dp(20));
         introContent = contentWrap;
         contentWrap.addView(scroll, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-        View topFade = new View(this);
-        topFade.setBackground(Glass.topFade(Glass.navColor(this)));
-        topFade.setAlpha(0f);
-        FrameLayout.LayoutParams fadeLp = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, dp(28));
-        fadeLp.gravity = Gravity.TOP;
-        contentWrap.addView(topFade, fadeLp);
-        fadeRef[0] = topFade;
+        scroll.setOnScrollListener(new PullScrollView.OnScroll() {
+            public void onScrollChanged(int l, int sy, int oldl, int oldy) {
+                contentWrap.setFadeActive(sy > 0);
+                checkBottom();
+            }
+        });
         root.addView(contentWrap, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
         FrameLayout shell = new FrameLayout(this);
-        shell.setBackground(Glass.bg(this));
+        shell.setBackgroundColor(0x00000000);
         shell.addView(root, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-        dockBar = Dock.overlay(shell, this, Dock.HOME);
+        dockBar = Dock.isEmbedded(this) ? null : Dock.overlay(shell, this, Dock.HOME);
         setContentView(shell);
-        Bars.full(this, shell);
+        if (Dock.isEmbedded(this)) Bars.embedded(this); else Bars.full(this, root);
         if (search != null) search.clearFocus();
         root.setFocusableInTouchMode(true);
         root.requestFocus();
@@ -468,8 +501,10 @@ public class MainActivity extends Activity implements Dock.Host {
             introStartAt = android.os.SystemClock.uptimeMillis();
             introNav.setAlpha(0f);
             introNav.setTranslationY(-dp(28));
-            dockBar.setAlpha(0f);
-            dockBar.setTranslationY(dp(76));
+            if (dockBar != null) {
+                dockBar.setAlpha(0f);
+                dockBar.setTranslationY(dp(76));
+            }
             introContent.setAlpha(0f);
             ui.postDelayed(new Runnable() {
                 public void run() {
@@ -558,18 +593,22 @@ public class MainActivity extends Activity implements Dock.Host {
                     }
                     if (c.extPrep) {
                         c.extPrep = false;
-                        c.dlBtn.setText("↓  下载");
+                        c.dlBtn.setText("下载");
                         if (c.status != null) c.status.setVisibility(View.GONE);
                     }
                     DlProgress.Row r = latest.get(c.full);
                     if (r != null && r.active()) {
                         // 别的页面（详情页等）发起的下载：这里也同步显示进度
                         c.extActive = true;
-                        c.dlBtn.setText(r.pct() + "%");
+                        boolean isApkFile = r.title != null
+                                && r.title.toLowerCase(java.util.Locale.ROOT).endsWith(".apk");
+                        c.dlBtn.setText(isApkFile ? r.pct() + "%" : "下载中");
                         if (!"准备中".equals(c.dlBtn.getText().toString()) && c.status != null) {
                             c.status.setVisibility(View.VISIBLE);
                             c.status.setTextColor(SUB);
-                            c.status.setText("下载中：" + r.title + "  " + r.pct() + "%");
+                            c.status.setText(isApkFile
+                                    ? "下载中：" + r.title + "  " + r.pct() + "%"
+                                    : "下载中：" + r.title);
                         }
                     } else if (r != null && r.status == android.app.DownloadManager.STATUS_SUCCESSFUL) {
                         File f = Prefs.apkFile(MainActivity.this, r.title);
@@ -590,12 +629,12 @@ public class MainActivity extends Activity implements Dock.Host {
                             }
                             c.extActive = false;
                         } else if (c.extActive) {
-                            c.dlBtn.setText("↓  下载");
+                            c.dlBtn.setText("下载");
                             c.extActive = false;
                         }
                     } else {
                         if (c.extActive && c.dlBtn.getText().toString().endsWith("%")) {
-                            c.dlBtn.setText("↓  下载");
+                            c.dlBtn.setText("下载");
                             if (c.status != null && c.status.getText().toString().startsWith("下载中")) {
                                 c.status.setVisibility(View.GONE);
                             }
@@ -623,6 +662,16 @@ public class MainActivity extends Activity implements Dock.Host {
 
     boolean listBoxEmpty() {
         return cardList.isEmpty();
+    }
+
+    void showAiFilterDialog() {
+        hideIme();
+        Nav.enterForward = true;
+        Nav.pendingEnterDir = 1;
+        Intent i = new Intent(this, AiFilterActivity.class);
+        if (search != null) i.putExtra("draft", search.getText().toString().trim());
+        startActivity(i);
+        overridePendingTransition(0, 0);
     }
 
     // ---------------- 筛选（折叠面板带动画） ----------------
@@ -718,7 +767,7 @@ public class MainActivity extends Activity implements Dock.Host {
             else on = (i == 0 ? fPlatform.isEmpty() : fPlatform.equals(labels[i]));
             TextView chip = tv(labels[i], 12, on ? ACC : SUB, on);
             chip.setPadding(dp(12), dp(6), dp(12), dp(6));
-            chip.setBackground(on ? pill(Glass.wash(ACC), 0) : pill(CARD, LINE));
+            chip.setBackground(outline(on ? ACC : LINE));
             PressFx.attach(chip);
             chip.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) {
@@ -797,6 +846,7 @@ public class MainActivity extends Activity implements Dock.Host {
     }
 
     void applyFilters() {
+        tabStates.clear();
         showTab(tab);
     }
 
@@ -810,11 +860,18 @@ public class MainActivity extends Activity implements Dock.Host {
         boolean on = tab == t;
         TextView chip = tv(label, 13, on ? ACC : SUB, on);
         chip.setPadding(dp(16), dp(8), dp(16), dp(8));
-        chip.setBackground(on ? pill(Glass.wash(ACC), 0) : pill(CARD, LINE));
+        chip.setBackground(outline(on ? ACC : LINE));
         PressFx.attach(chip);
         chip.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 if (tab == t || t == TAB_SEARCH) return;
+                if (Dock.isEmbedded(MainActivity.this) && (t == TAB_REC || t == TAB_RANK)) {
+                    DockHostActivity host = DockHostActivity.hostFor(MainActivity.this);
+                    if (host != null) {
+                        host.switchTo(t == TAB_RANK ? DockHostActivity.PAGE_RANK : Dock.HOME, true);
+                        return;
+                    }
+                }
                 showTab(t);
             }
         });
@@ -895,12 +952,61 @@ public class MainActivity extends Activity implements Dock.Host {
         }
     }
 
+    void saveTabState(int t) {
+        if (scroll == null) return;
+        TabState st = new TabState();
+        st.items = new ArrayList<Gh.Repo>(items);
+        st.page = page;
+        st.hasMore = hasMore;
+        st.scrollY = scroll.getScrollY();
+        st.emptyPages = emptyPages;
+        st.loaded = !items.isEmpty() || page > 0;
+        tabStates.put(t, st);
+    }
+
     void showTab(int t) {
         if (t == TAB_SEARCH) return;
         final int oldTab = tab;
+        // 两个标签作为两个独立页面：切换时保存各自的列表/分页/滚动位置
+        if (t != oldTab && (oldTab == TAB_REC || oldTab == TAB_RANK)) {
+            saveTabState(oldTab);
+        }
         tab = t;
         paintTabs();
         resetList();
+        TabState saved = tabStates.get(t);
+        if (saved != null && saved.loaded) {
+            page = saved.page;
+            hasMore = saved.hasMore;
+            emptyPages = saved.emptyPages;
+            if (saved.items != null) {
+                for (int i = 0; i < saved.items.size(); i++) {
+                    Gh.Repo r = saved.items.get(i);
+                    orderIdx.put(r.full, items.size());
+                    items.add(r);
+                    addCard(r, t == TAB_RANK ? i + 1 : 0);
+                }
+            }
+            if (items.isEmpty()) {
+                setFoot(FOOT_END, "没有更多结果");
+            } else if (hasMore) {
+                setFoot(FOOT_LOADING, "上滑加载更多");
+            } else {
+                setFoot(FOOT_END, "— 到底了 —");
+            }
+            final int restoreY = saved.scrollY;
+            scroll.getViewTreeObserver().addOnPreDrawListener(
+                    new android.view.ViewTreeObserver.OnPreDrawListener() {
+                public boolean onPreDraw() {
+                    scroll.getViewTreeObserver().removeOnPreDrawListener(this);
+                    scroll.scrollTo(0, Math.max(0, restoreY));
+                    return true;
+                }
+            });
+            warmCache();
+            if (oldTab != t) animateListSlide(t > oldTab);
+            return;
+        }
         if (t == TAB_REC) {
             if (recBatch == null) recBatch = Preset.recommended(this);
             if (hasActiveFilter()) {
@@ -927,7 +1033,8 @@ public class MainActivity extends Activity implements Dock.Host {
         float w = getResources().getDisplayMetrics().widthPixels;
         listBox.animate().cancel();
         listBox.setTranslationX(forward ? w : -w);
-        listBox.animate().translationX(0f).setDuration(260).start();
+        listBox.animate().translationX(0f).setDuration(240)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
     }
 
     Gh.Repo mkRepo(String full, String desc, long stars) {
@@ -955,6 +1062,7 @@ public class MainActivity extends Activity implements Dock.Host {
         if (curTab == TAB_REC || curTab == TAB_RANK) {
             List<Gh.Repo> cached = Gh.cachedRank(MainActivity.this, next, PER_PAGE);
             if (cached != null) {
+                cached = SafetyFilter.applyCached(MainActivity.this, cached);
                 int capCached = (curTab == TAB_REC && next == 1)
                         ? Math.max(0, PER_PAGE - (recBatch == null ? 0 : recBatch.size())) : PER_PAGE;
                 int addedC = 0;
@@ -991,6 +1099,7 @@ public class MainActivity extends Activity implements Dock.Host {
                 } catch (Exception e) {
                     err = e.getMessage() == null ? "加载失败" : e.getMessage();
                 }
+                if (list != null) list = SafetyFilter.reviewBlocking(MainActivity.this, list);
                 final List<Gh.Repo> out = list;
                 final String e2 = err;
                 final int rawSize = rawCount;
@@ -1088,7 +1197,7 @@ public class MainActivity extends Activity implements Dock.Host {
     class RepoCard {
         String full;
         LinearLayout box, wrap;
-        TextView title, desc, status, dlBtn, actionBtn, star;
+        TextView title, desc, status, dlBtn, actionBtn, saveBtn, star;
         File doneFile;
         Gh.Asset curAsset;
         String curVersion;
@@ -1136,8 +1245,7 @@ public class MainActivity extends Activity implements Dock.Host {
         head.addView(c.title, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView star = tv(stars >= 0 ? ("★ " + Gh.starText(stars)) : "★ …", 11, GOLD, false);
-        star.setPadding(dp(8), dp(3), dp(8), dp(3));
-        star.setBackground(pill(0x22E3B341, 0));
+        star.setPadding(dp(4), dp(3), 0, dp(3));
         star.setVisibility(View.VISIBLE);
         head.addView(star);
         c.star = star;
@@ -1146,19 +1254,19 @@ public class MainActivity extends Activity implements Dock.Host {
         TextView repoLine = tv(r.full, 11, DIM, false);
         repoLine.setSingleLine(true);
         repoLine.setEllipsize(TextUtils.TruncateAt.MIDDLE);
-        repoLine.setPadding(0, dp(2), 0, 0);
+        repoLine.setPadding(0, dp(3), 0, 0);
         c.box.addView(repoLine);
 
         String sub = r.desc == null ? "" : r.desc;
         c.desc = tv(sub.isEmpty() ? "（没有简介）" : sub, 12, SUB, false);
-        c.desc.setPadding(0, dp(5), 0, 0);
+        c.desc.setPadding(0, dp(6), 0, 0);
         c.desc.setSingleLine(false);
         c.desc.setMinLines(2);
         c.desc.setMaxLines(2);
         c.desc.setEllipsize(TextUtils.TruncateAt.END);
         c.box.addView(c.desc);
 
-        c.dlBtn = tv("↓  下载", 14, ACC, true);
+        c.dlBtn = tv("下载", 14, ACC, true);
         c.dlBtn.setGravity(Gravity.CENTER);
         c.dlBtn.setSingleLine(true);
         c.dlBtn.setPadding(dp(10), dp(11), dp(10), dp(11));
@@ -1178,9 +1286,25 @@ public class MainActivity extends Activity implements Dock.Host {
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
         alp.leftMargin = dp(8);
         btnRow.addView(c.actionBtn, alp);
+        c.saveBtn = tv("保存", 14, ACC, true);
+        c.saveBtn.setGravity(Gravity.CENTER);
+        c.saveBtn.setSingleLine(true);
+        c.saveBtn.setPadding(dp(10), dp(11), dp(10), dp(11));
+        c.saveBtn.setBackground(round(0, LINE, 16));
+        c.saveBtn.setVisibility(View.GONE);
+        LinearLayout.LayoutParams sblp = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        sblp.leftMargin = dp(8);
+        btnRow.addView(c.saveBtn, sblp);
+        PressFx.attach(c.saveBtn);
+        c.saveBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                if (c.doneFile != null && c.doneFile.exists()) startSaveFile(c.doneFile);
+            }
+        });
         LinearLayout.LayoutParams brp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        brp.topMargin = dp(11);
+        brp.topMargin = dp(12);
         c.box.addView(btnRow, brp);
         c.actionBtn.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
@@ -1280,7 +1404,7 @@ public class MainActivity extends Activity implements Dock.Host {
             c.extPrep = false;
             c.extActive = false;
             c.dlBtn.setEnabled(true);
-            c.dlBtn.setText("↓  下载");
+            c.dlBtn.setText("下载");
             if (c.status != null) {
                 c.status.setVisibility(View.VISIBLE);
                 c.status.setTextColor(SUB);
@@ -1300,6 +1424,7 @@ public class MainActivity extends Activity implements Dock.Host {
         c.curVersion = version;
         c.curTry = 0;
         if (c.actionBtn != null) c.actionBtn.setVisibility(View.GONE);
+        if (c.saveBtn != null) c.saveBtn.setVisibility(View.GONE);
         c.status.setVisibility(View.VISIBLE);
         c.status.setTextColor(SUB);
         c.status.setText("检测最快通道…");
@@ -1313,14 +1438,14 @@ public class MainActivity extends Activity implements Dock.Host {
                 c.curChannel = ch;
                 c.status.setTextColor(SUB);
                 c.status.setText("通道 " + Net.DL_NAMES[ch] + "  下载中 " + a.name);
-                c.dlBtn.setText("0%");
+                c.dlBtn.setText(a.isApk() ? "0%" : "下载中");
                 tickDownloads();
             }
 
             public void onErr(String msg) {
                 c.status.setTextColor(ERR);
                 c.status.setText("下载失败：" + msg);
-                c.dlBtn.setText("↓  下载");
+                c.dlBtn.setText("下载");
             }
         });
     }
@@ -1331,51 +1456,33 @@ public class MainActivity extends Activity implements Dock.Host {
         boolean apk = name != null && name.toLowerCase().endsWith(".apk");
         c.actionBtn.setText(apk ? "安装" : "保存");
         c.actionBtn.setVisibility(View.VISIBLE);
-        c.dlBtn.setText("↓  下载");
+        if (c.saveBtn != null) c.saveBtn.setVisibility(apk ? View.VISIBLE : View.GONE);
+        c.dlBtn.setText("下载");
     }
 
     File pendingSaveFile;
 
     void startSaveFile(File f) {
         try {
-            Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
-            i.addCategory(Intent.CATEGORY_OPENABLE);
-            i.setType(FileOpen.mime(f));
-            i.putExtra(Intent.EXTRA_TITLE, f.getName());
             pendingSaveFile = f;
-            startActivityForResult(i, 7791);
+            FolderSave.pick(this, f, 7791);
         } catch (Exception e) {
             toast("打开保存位置失败：" + e.getMessage());
         }
     }
 
     @Override
-    protected void onActivityResult(int req, int res, Intent data) {
+    public void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
         if (req != 7791) return;
         File src = pendingSaveFile;
         pendingSaveFile = null;
         if (res != RESULT_OK || data == null || data.getData() == null) return;
-        if (src == null || !src.exists()) {
-            toast("源文件不存在");
-            return;
-        }
-        java.io.FileInputStream in = null;
-        java.io.OutputStream os = null;
         try {
-            os = getContentResolver().openOutputStream(data.getData());
-            if (os == null) throw new Exception("目标位置不可写入");
-            in = new java.io.FileInputStream(src);
-            byte[] buf = new byte[16384];
-            int n;
-            while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
-            os.flush();
-            toast("已保存：" + src.getName());
+            String msg = FolderSave.save(this, data, src);
+            if (msg != null) toast(msg);
         } catch (Exception e) {
             toast("保存失败：" + e.getMessage());
-        } finally {
-            try { if (in != null) in.close(); } catch (Exception ignore) {}
-            try { if (os != null) os.close(); } catch (Exception ignore) {}
         }
     }
 
@@ -1474,11 +1581,19 @@ public class MainActivity extends Activity implements Dock.Host {
                                     continue;
                                 }
                                 int reason = cur.getInt(cur.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON));
-                                c.dlBtn.setText("↓  下载");
+                                c.dlBtn.setText("下载");
                                 c.status.setTextColor(ERR);
                                 c.status.setText("下载失败（" + reasonText(reason) + "），再点一次重试");
-                            } else if (total > 0) {
-                                c.dlBtn.setText((done * 100 / total) + "%");
+                            } else {
+                                boolean apkFile = c.curAsset != null && c.curAsset.isApk();
+                                if (!apkFile) {
+                                    c.dlBtn.setText("下载中");
+                                } else {
+                                    long useTotal = total > 0 ? total
+                                            : (c.curAsset != null ? c.curAsset.size : 0);
+                                    c.dlBtn.setText(useTotal > 0
+                                            ? Math.min(99, done * 100 / useTotal) + "%" : "下载中");
+                                }
                             }
                         }
                     }
@@ -1495,7 +1610,7 @@ public class MainActivity extends Activity implements Dock.Host {
                     activeChan.remove(aid);
                     if (gc != null && gc.dlBtn != null) {
                         String gt = gc.dlBtn.getText().toString();
-                        if (gt.endsWith("%") || "准备中".equals(gt)) gc.dlBtn.setText("↓  下载");
+                        if (gt.endsWith("%") || "准备中".equals(gt) || "下载中".equals(gt)) gc.dlBtn.setText("下载");
                         if (gc.status != null) {
                             gc.status.setTextColor(SUB);
                             gc.status.setText("已取消下载");
@@ -1604,6 +1719,10 @@ public class MainActivity extends Activity implements Dock.Host {
             return;
         }
         String q = GithubLink.normalize(raw);
+        if (Gh.containsBlockWord(q)) {
+            toast("无结果");
+            return;
+        }
         if (!q.equals(raw)) {
             search.setText(q);
             search.setSelection(search.getText().length());
@@ -1623,6 +1742,7 @@ public class MainActivity extends Activity implements Dock.Host {
         pullRefreshing = true;
         if (tab == TAB_REC) {
             Prefs.clearRankCache(this);
+            tabStates.remove(TAB_REC);
             pendingRecRefresh = true;
             scroll.finishRefresh();
             return;
@@ -1635,6 +1755,7 @@ public class MainActivity extends Activity implements Dock.Host {
             loadPage();
         } else if (tab == TAB_RANK) {
             Prefs.clearRankCache(this);
+            tabStates.remove(TAB_RANK);
             resetList();
             loadPage();
         }
@@ -1690,6 +1811,7 @@ public class MainActivity extends Activity implements Dock.Host {
         long last = Prefs.lastRotate(this);
         if (System.currentTimeMillis() - last > 5 * 60 * 1000L) {
             recBatch = null;
+            tabStates.remove(TAB_REC);
             if (tab == TAB_REC) showTab(TAB_REC);
         }
     }

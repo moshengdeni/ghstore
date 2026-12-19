@@ -44,6 +44,7 @@ public class DlProgress {
                     r.status = cur.getInt(cur.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
                     r.done = cur.getLong(cur.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR));
                     r.total = cur.getLong(cur.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES));
+                    if (r.total <= 0) r.total = Prefs.dlSize(ctx, r.id);
                     String t = cur.getString(cur.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE));
                     r.title = t == null ? "" : t;
                     String rp = Prefs.dlRepo(ctx, r.id);

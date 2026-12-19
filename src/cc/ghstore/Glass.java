@@ -51,10 +51,51 @@ public class Glass {
         return flat(fill, stroke, radiusDp, d);
     }
 
+    /** 底部 dock 专用玻璃背景：比普通卡片更厚实，避免滚动内容透出导致文字看不清。 */
+    public static Drawable dockBg(Context c) {
+        Palette p = Palette.of(c);
+        float d = c.getResources().getDisplayMetrics().density;
+        if (p.glass) return new FrostCard(Design.radius(999) * d, d, true, p.light, true);
+        return make(c, p.card, p.line, 999, true);
+    }
+
     /** 页面背景：所有主题都与亮/暗普通模式一致（毛玻璃只改卡片材质，不改背景）。 */
     public static Drawable bg(Context c) {
-        // 毛玻璃只改变卡片材质，页面背景颜色与普通模式保持一致
-        return new ColorDrawable(Palette.of(c).bg);
+        Palette p = Palette.of(c);
+        if (p.glass) return new FrostBackdrop(p);
+        return new ColorDrawable(p.bg);
+    }
+
+    /** 毛玻璃背景：底色上叠加柔和的强调色/冷色色斑，让半透明玻璃卡片有可透出的层次。 */
+    static class FrostBackdrop extends Drawable {
+        final Palette p;
+        final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        FrostBackdrop(Palette p) { this.p = p; }
+        @Override public void draw(Canvas c) {
+            Rect b = getBounds();
+            int w = b.width(), h = b.height();
+            if (w <= 0 || h <= 0) return;
+            paint.setShader(null);
+            paint.setColor(p.bg);
+            c.drawRect(b, paint);
+            blob(c, b, b.left + w * 0.16f, b.top + h * 0.10f, w * 0.60f,
+                    p.light ? 0x26FFFFFF & 0x00FFFFFF | (p.accent & 0x00FFFFFF) | 0x2A000000
+                            : (p.accent & 0x00FFFFFF) | 0x33000000);
+            blob(c, b, b.left + w * 0.90f, b.top + h * 0.30f, w * 0.56f,
+                    p.light ? 0x1A5B8DEF : 0x261E40AF);
+            blob(c, b, b.left + w * 0.30f, b.top + h * 0.86f, w * 0.58f,
+                    p.light ? 0x18BF7AF0 : 0x221A7F8E);
+        }
+        void blob(Canvas c, Rect b, float cx, float cy, float r, int color) {
+            int core = color;
+            paint.setShader(new RadialGradient(cx, cy, Math.max(1, r),
+                    new int[]{core, color & 0x00FFFFFF, 0x00000000},
+                    new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
+            c.drawCircle(cx, cy, r, paint);
+        }
+        @Override public void setAlpha(int alpha) {}
+        @Override public void setColorFilter(ColorFilter cf) {}
+        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
     }
 
     /** 顶部导航栏统一底色：所有主题都与页面背景同色。 */
@@ -245,7 +286,8 @@ public class Glass {
                     Math.max(1f, b.width() * 0.8f),
                     new int[]{light ? 0x40FFFFFF : 0x26FFFFFF, 0x00000000},
                     new float[]{0f, 1f}, Shader.TileMode.CLAMP));
-            edge.setStrokeWidth(Math.max(1.2f, density * 1.2f));
+            // 按钮白色描边更细，减少毛玻璃下的亮边存在感
+            edge.setStrokeWidth(Math.max(0.5f, density * 0.5f));
             edge.setColor(light ? 0xA6FFFFFF : 0x73FFFFFF);
         }
 
@@ -357,7 +399,7 @@ public class Glass {
      */
     static class FrostCard extends Drawable {
         final float radius, density;
-        final boolean stroke, light;
+        final boolean stroke, light, strong;
         final RectF r = new RectF();
         final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
         final Paint sheen = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -367,10 +409,15 @@ public class Glass {
         final Path clipPath = new Path();
 
         FrostCard(float radius, float density, boolean stroke, boolean light) {
+            this(radius, density, stroke, light, false);
+        }
+
+        FrostCard(float radius, float density, boolean stroke, boolean light, boolean strong) {
             this.radius = radius;
             this.density = density;
             this.stroke = stroke;
             this.light = light;
+            this.strong = strong;
             edge.setStyle(Paint.Style.STROKE);
         }
 
@@ -378,29 +425,51 @@ public class Glass {
         protected void onBoundsChange(Rect b) {
             r.set(b);
             if (light) {
-                // 亮色：白色 45% → 35%，比页面背景明显更亮，避免卡片和背景看起来同色
-                fill.setShader(new LinearGradient(0, b.top, 0, b.bottom,
-                        0x73FFFFFF, 0x59FFFFFF, Shader.TileMode.CLAMP));
-                sheen.setShader(new LinearGradient(b.left, b.top, b.right, b.top + b.height() * 0.55f,
-                        0x14FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
-                edge.setColor(0xB3FFFFFF); // 70% 半透明白
+                if (strong) {
+                    // dock：更高的不透明度，保证覆盖滚动内容时文字清楚
+                    fill.setShader(new LinearGradient(0, b.top, 0, b.bottom,
+                            0xD9FFFFFF, 0xBFFFFFFF, Shader.TileMode.CLAMP));
+                    sheen.setShader(new LinearGradient(b.left, b.top, b.right, b.top + b.height() * 0.55f,
+                            0x18FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
+                    edge.setColor(0x8CFFFFFF);
+                } else {
+                    fill.setShader(new LinearGradient(0, b.top, 0, b.bottom,
+                            0x66FFFFFF, 0x4DFFFFFF, Shader.TileMode.CLAMP));
+                    sheen.setShader(new LinearGradient(b.left, b.top, b.right, b.top + b.height() * 0.55f,
+                            0x12FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
+                    edge.setColor(0x66FFFFFF);
+                }
             } else {
-                // 暗色下卡片用暗色玻璃底（约 26% → 19%），边框仍是半透明白
-                fill.setShader(new LinearGradient(0, b.top, 0, b.bottom,
-                        0x421B212B, 0x30151A22, Shader.TileMode.CLAMP));
-                sheen.setShader(new LinearGradient(b.left, b.top, b.right, b.top + b.height() * 0.55f,
-                        0x0CFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
-                edge.setColor(0x80FFFFFF); // 50% 半透明白
+                if (strong) {
+                    fill.setShader(new LinearGradient(0, b.top, 0, b.bottom,
+                            0xB31B212B, 0x99151A22, Shader.TileMode.CLAMP));
+                    sheen.setShader(new LinearGradient(b.left, b.top, b.right, b.top + b.height() * 0.55f,
+                            0x12FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
+                    edge.setColor(0x66FFFFFF);
+                } else {
+                    fill.setShader(new LinearGradient(0, b.top, 0, b.bottom,
+                            0x33202833, 0x29171C26, Shader.TileMode.CLAMP));
+                    sheen.setShader(new LinearGradient(b.left, b.top, b.right, b.top + b.height() * 0.55f,
+                            0x0AFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
+                    edge.setColor(0x3DFFFFFF);
+                }
             }
             // 顶部左上方柔光，制造上亮下暗的立体层次
             glow.setShader(new RadialGradient(b.left + b.width() * 0.22f, b.top + b.height() * 0.12f,
                     Math.max(1f, b.width() * 0.75f),
-                    new int[]{light ? 0x16FFFFFF : 0x12FFFFFF, 0x00000000},
+                    new int[]{light ? 0x14FFFFFF : 0x0FFFFFFF, 0x00000000},
                     new float[]{0f, 1f}, Shader.TileMode.CLAMP));
-            edge.setShader(new LinearGradient(b.left, b.top, b.right, b.bottom,
-                    light ? new int[]{0x66FFFFFF, 0x2EFFFFFF, 0x12FFFFFF}
-                            : new int[]{0x55FFFFFF, 0x26FFFFFF, 0x12FFFFFF},
-                    null, Shader.TileMode.CLAMP));
+            if (strong) {
+                edge.setShader(new LinearGradient(b.left, b.top, b.right, b.bottom,
+                        light ? new int[]{0x80FFFFFF, 0x40FFFFFF, 0x1AFFFFFF}
+                                : new int[]{0x66FFFFFF, 0x34FFFFFF, 0x18FFFFFF},
+                        null, Shader.TileMode.CLAMP));
+            } else {
+                edge.setShader(new LinearGradient(b.left, b.top, b.right, b.bottom,
+                        light ? new int[]{0x4DFFFFFF, 0x26FFFFFF, 0x12FFFFFF}
+                                : new int[]{0x40FFFFFF, 0x24FFFFFF, 0x12FFFFFF},
+                        null, Shader.TileMode.CLAMP));
+            }
             edge.setStrokeWidth(Math.max(1f, density * 0.8f)); // 更细的白边（约 0.8dp）
         }
 

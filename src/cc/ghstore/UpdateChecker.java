@@ -134,6 +134,15 @@ public class UpdateChecker {
         }
     }
 
+    static int versionCode(Activity act) {
+        try {
+            PackageInfo pi = act.getPackageManager().getPackageInfo(act.getPackageName(), 0);
+            return Build.VERSION.SDK_INT >= 28 ? (int) pi.getLongVersionCode() : pi.versionCode;
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
     static String norm(String v) {
         return VersionLogic.norm(v);
     }
@@ -156,6 +165,27 @@ public class UpdateChecker {
         POOL.execute(new Runnable() {
             public void run() {
                 String tag = null, body = null, url = null, err = null;
+                boolean force = false;
+                String forceMsg = "";
+                try {
+                    // 强制更新由仓库里的 update-config.json 控制
+                    JSONObject cfgFile = new JSONObject(Net.api(
+                            "/repos/moshengdeni/ghstore/contents/update-config.json"));
+                    String b64 = cfgFile.optString("content", "")
+                            .replace("\n", "").replace("\r", "");
+                    String cfgText = new String(android.util.Base64.decode(
+                            b64, android.util.Base64.DEFAULT), "UTF-8");
+                    JSONObject cfg = new JSONObject(cfgText);
+                    int curVc = versionCode(act);
+                    int minVc = cfg.optInt("min_version_code", 0);
+                    if (cfg.optBoolean("enabled", false) && minVc > 0
+                            && curVc > 0 && curVc < minVc) {
+                        force = true;
+                        forceMsg = cfg.optString("message", "");
+                    }
+                } catch (Exception ignore) {
+                    // 配置不存在或读取失败时保持普通更新流程
+                }
                 try {
                     String json = Net.api(API_PATH);
                     JSONObject o = new JSONObject(json);
@@ -179,6 +209,8 @@ public class UpdateChecker {
                     err = e.getMessage() == null ? e.toString() : e.getMessage();
                 }
                 final String ftag = tag, fbody = body, furl = url, ferr = err;
+                final boolean fforce = force;
+                final String fmsg = forceMsg;
                 new Handler(Looper.getMainLooper()).post(new Runnable() {
                     public void run() {
                         try {
@@ -191,8 +223,8 @@ public class UpdateChecker {
                             }
                             String cur = versionName(holder);
                             String latest = norm(ftag);
-                            if (cmp(latest, cur) > 0) {
-                                showDialog(holder, ftag, fbody, furl);
+                            if (fforce || cmp(latest, cur) > 0) {
+                                showDialog(holder, ftag, fbody, furl, fforce, fmsg);
                             } else if (manual) {
                                 Toast.makeText(holder, "已是最新版本 v" + cur, Toast.LENGTH_SHORT).show();
                             }
@@ -210,8 +242,14 @@ public class UpdateChecker {
     }
 
     static void showDialog(final Activity act, String tag, String body, final String url) {
+        showDialog(act, tag, body, url, false, "");
+    }
+
+    static void showDialog(final Activity act, String tag, String body, final String url,
+                           final boolean force, String forceMsg) {
         String msg = body == null ? "" : body.trim();
         if (msg.length() > 1200) msg = msg.substring(0, 1200) + "…";
+        if (force && forceMsg != null && !forceMsg.trim().isEmpty()) msg = forceMsg.trim();
         if (msg.length() == 0) msg = "建议更新到最新版本。";
         String target = url;
         if (target == null || target.length() == 0) target = "https://github.com/moshengdeni/ghstore/releases";
@@ -232,7 +270,7 @@ public class UpdateChecker {
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
         TextView title = new TextView(act);
-        title.setText("发现新版本");
+        title.setText(force ? "需要更新" : "发现新版本");
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19);
         title.setTextColor(txt);
         title.setTypeface(null, Typeface.BOLD);
@@ -281,36 +319,40 @@ public class UpdateChecker {
         btnRow.setOrientation(LinearLayout.HORIZONTAL);
         btnRow.setGravity(Gravity.CENTER_VERTICAL);
 
-        TextView later = new TextView(act);
-        later.setText("稍后");
-        later.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        later.setTextColor(sub);
-        later.setPadding(dp(act, 6), dp(act, 10), dp(act, 14), dp(act, 10));
-        later.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) { d.dismiss(); }
-        });
-        PressFx.attach(later);
-        btnRow.addView(later);
+        if (!force) {
+            TextView later = new TextView(act);
+            later.setText("稍后");
+            later.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+            later.setTextColor(sub);
+            later.setPadding(dp(act, 6), dp(act, 10), dp(act, 14), dp(act, 10));
+            later.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) { d.dismiss(); }
+            });
+            PressFx.attach(later);
+            btnRow.addView(later);
+        }
 
         View spacer = new View(act);
         btnRow.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
 
-        TextView browser = new TextView(act);
-        browser.setText("浏览器打开");
-        browser.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        browser.setTextColor(sub);
-        browser.setPadding(dp(act, 10), dp(act, 10), dp(act, 10), dp(act, 10));
-        browser.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                d.dismiss();
-                openBrowser(act, link);
-            }
-        });
-        PressFx.attach(browser);
-        btnRow.addView(browser);
+        if (!force) {
+            TextView browser = new TextView(act);
+            browser.setText("浏览器打开");
+            browser.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            browser.setTextColor(sub);
+            browser.setPadding(dp(act, 10), dp(act, 10), dp(act, 10), dp(act, 10));
+            browser.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    d.dismiss();
+                    openBrowser(act, link);
+                }
+            });
+            PressFx.attach(browser);
+            btnRow.addView(browser);
+        }
 
         TextView dl = new TextView(act);
-        dl.setText("下载安装");
+        dl.setText(force ? "立即更新" : "下载安装");
         dl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         dl.setTextColor(onAcc);
         dl.setTypeface(null, Typeface.BOLD);
@@ -319,7 +361,12 @@ public class UpdateChecker {
         dl.setBackground(Glass.make(act, acc, 0, 999, false));
         dl.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
-                d.dismiss();
+                if (!force) d.dismiss();
+                else {
+                    dl.setEnabled(false);
+                    dl.setAlpha(0.55f);
+                    dl.setText("正在下载…");
+                }
                 startDownload(act, link, tagText);
             }
         });
@@ -331,7 +378,17 @@ public class UpdateChecker {
 
         root.addView(btnRow);
         d.setContentView(root);
-        d.setCanceledOnTouchOutside(true);
+        d.setCanceledOnTouchOutside(!force);
+        if (force) {
+            d.setCancelable(false);
+            d.setOnKeyListener(new android.content.DialogInterface.OnKeyListener() {
+                public boolean onKey(android.content.DialogInterface dialog, int keyCode,
+                                     android.view.KeyEvent event) {
+                    return keyCode == android.view.KeyEvent.KEYCODE_BACK
+                            && event.getAction() == android.view.KeyEvent.ACTION_DOWN;
+                }
+            });
+        }
         d.show();
         Window w = d.getWindow();
         if (w != null) {

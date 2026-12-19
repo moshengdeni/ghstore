@@ -92,16 +92,20 @@ public class SettingsActivity extends Activity implements Dock.Host {
     }
 
     void playEnter() {
+        if (Dock.isEmbedded(this)) { if (root != null) { root.animate().cancel(); root.setTranslationX(0f); root.setAlpha(1f); } return; }
         int d = Nav.pendingEnterDir;
-        if (d != 0) {
-            Nav.pendingEnterDir = 0;
-            if (root != null) {
-                root.setTranslationX(dp(24) * d);
-                root.setAlpha(0.94f);
-                root.animate().translationX(0f).alpha(1f).setDuration(220)
-                        .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
-            }
+        boolean full = Nav.pendingFullSlide;
+        Nav.pendingEnterDir = 0;
+        Nav.pendingFullSlide = false;
+        if (root == null) return;
+        if (!full || d == 0) {
+            root.animate().cancel();
+            root.setTranslationX(0f);
+            root.setAlpha(1f);
+            return;
         }
+        float w = getResources().getDisplayMetrics().widthPixels;
+        Nav.enter(root, d * w);
     }
 
     void reloadPalette() {
@@ -125,7 +129,7 @@ public class SettingsActivity extends Activity implements Dock.Host {
         int y = sv != null ? sv.getScrollY() : 0;
         reloadPalette();
         buildUi();
-        Bars.applyIconFlags(this);
+        if (!Dock.isEmbedded(this)) Bars.applyIconFlags(this);
         // 亮/暗、毛玻璃、强调色变化后立刻刷新其它已打开页面，不等切过去才刷新
         ThemeSync.refreshOthers(this);
         if (sv != null) {
@@ -170,7 +174,7 @@ public class SettingsActivity extends Activity implements Dock.Host {
     void buildUi() {
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackground(Glass.bg(this));
+        root.setBackground(Dock.isEmbedded(this) ? null : Glass.bg(this));
         root.setFitsSystemWindows(false);
 
         FrameLayout top = new FrameLayout(this);
@@ -195,12 +199,12 @@ public class SettingsActivity extends Activity implements Dock.Host {
         root.addView(contentWrap, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
         FrameLayout shell = new FrameLayout(this);
-        shell.setBackground(Glass.bg(this));
+        shell.setBackgroundColor(0x00000000);
         shell.addView(root, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-        Dock.overlay(shell, this, Dock.SETTINGS);
+        if (!Dock.isEmbedded(this)) Dock.overlay(shell, this, Dock.SETTINGS);
         setContentView(shell);
-        Bars.full(this, shell);
+        if (Dock.isEmbedded(this)) Bars.embedded(this); else Bars.full(this, root);
         if (Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission("android.permission.POST_NOTIFICATIONS")
                 != PackageManager.PERMISSION_GRANTED && !Prefs.notifAsked(this)) {
@@ -871,7 +875,7 @@ public class SettingsActivity extends Activity implements Dock.Host {
     static final int REQ_INSTALLED_PICK = 7801;
 
     @Override
-    protected void onActivityResult(int req, int res, Intent data) {
+    public void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
         if (req == REQ_INSTALLED_PICK && res == RESULT_OK && data != null) {
             ArrayList<String> pkgs = data.getStringArrayListExtra("pkgs");
@@ -1844,9 +1848,10 @@ public class SettingsActivity extends Activity implements Dock.Host {
         }
         leaving = true;
         int ret = Nav.enterForward ? -1 : 1;
-        Nav.pendingEnterDir = ret;
+        Nav.pendingEnterDir = 0;
         float w = c.getWidth();
-        c.animate().translationX(-ret * w).setDuration(180).withEndAction(new Runnable() {
+        c.animate().translationX(-ret * w).setDuration(Nav.EXIT_MS)
+                .setInterpolator(Nav.EASE).withEndAction(new Runnable() {
             public void run() {
                 doFinish();
             }

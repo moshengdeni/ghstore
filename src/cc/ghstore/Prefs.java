@@ -95,6 +95,31 @@ public class Prefs {
         return sp(c).getBoolean("frosted", false);
     }
 
+    public static String aiChatJson(Context c) {
+        return sp(c).getString("ai_chat_json", "");
+    }
+
+    public static void setAiChatJson(Context c, String v) {
+        sp(c).edit().putString("ai_chat_json", v == null ? "" : v).apply();
+    }
+
+    public static int seenUpdateVersion(Context c) {
+        return sp(c).getInt("seen_update_version", 0);
+    }
+
+    public static void setSeenUpdateVersion(Context c, int v) {
+        sp(c).edit().putInt("seen_update_version", v).apply();
+    }
+
+    public static String safetyGet(Context c, String key) {
+        return sp(c).getString("sf_" + Integer.toHexString(key.hashCode()), "");
+    }
+
+    public static void safetyPut(Context c, String key, String value) {
+        sp(c).edit().putString("sf_" + Integer.toHexString(key.hashCode()),
+                value == null ? "" : value).apply();
+    }
+
     /** 开屏动画，默认开启。 */
     public static boolean splashOn(Context c) {
         return sp(c).getBoolean("splash_on", true);
@@ -493,6 +518,14 @@ public class Prefs {
                 .putString("d_path_" + id, path)
                 .putString("d_ver_" + id, version)
                 .apply();
+    }
+
+    public static void putDownloadSize(Context c, long id, long size) {
+        if (id > 0 && size > 0) sp(c).edit().putLong("d_size_" + id, size).apply();
+    }
+
+    public static long dlSize(Context c, long id) {
+        return sp(c).getLong("d_size_" + id, 0L);
     }
 
     public static String dlPath(Context c, long id) {

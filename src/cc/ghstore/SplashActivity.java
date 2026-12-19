@@ -113,7 +113,26 @@ public class SplashActivity extends Activity {
         if (going || isFinishing()) return;
         going = true;
         ui.removeCallbacksAndMessages(null);
-        Intent i = new Intent(this, Prefs.onboarded(this) ? MainActivity.class : OnboardingActivity.class);
+        if (!Prefs.onboarded(this)) {
+            startActivity(new Intent(this, OnboardingActivity.class));
+            overridePendingTransition(0, 0);
+            finish();
+            return;
+        }
+        int vc = 0;
+        try {
+            android.content.pm.PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
+            vc = android.os.Build.VERSION.SDK_INT >= 28
+                    ? (int) pi.getLongVersionCode() : pi.versionCode;
+        } catch (Exception ignore) {
+        }
+        Intent i;
+        if (vc > 0 && Prefs.seenUpdateVersion(this) != vc) {
+            // 开屏动画结束后先显示更新公告
+            i = new Intent(this, UpdateAnnounceActivity.class);
+        } else {
+            i = new Intent(this, DockHostActivity.class);
+        }
         i.putExtra("intro", true);
         startActivity(i);
         overridePendingTransition(0, 0);

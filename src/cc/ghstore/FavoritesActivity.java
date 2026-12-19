@@ -73,11 +73,11 @@ public class FavoritesActivity extends Activity implements Dock.Host {
     void buildUi() {
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackground(Glass.bg(this));
+        root.setBackground(Dock.isEmbedded(this) ? null : Glass.bg(this));
         root.setFitsSystemWindows(false);
 
         FrameLayout top = new FrameLayout(this);
-        top.setBackgroundColor(Glass.navColor(this));
+        top.setBackgroundColor(0x00000000);
         top.setPadding(dp(16), dp(14), dp(16), dp(6));
         TextView title = tv("收藏", 19, TXT, true);
         FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(
@@ -91,7 +91,8 @@ public class FavoritesActivity extends Activity implements Dock.Host {
         syncView.setPadding(dp(16), 0, dp(16), dp(6));
         root.addView(syncView);
 
-        FrameLayout content = new FrameLayout(this);
+        final TopFadeLayout content = new TopFadeLayout(this);
+        content.setFadeHeight(dp(20));
         contentView = content;
         ScrollView sv = new ScrollView(this);
         sv.setFillViewport(true);
@@ -103,29 +104,22 @@ public class FavoritesActivity extends Activity implements Dock.Host {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         content.addView(sv, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-        final View topFade = new View(this);
-        topFade.setBackground(Glass.topFade(Glass.navColor(this)));
-        topFade.setAlpha(0f);
-        FrameLayout.LayoutParams fadeLp = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, dp(28));
-        fadeLp.gravity = Gravity.TOP;
-        content.addView(topFade, fadeLp);
         if (Build.VERSION.SDK_INT >= 23) {
             sv.setOnScrollChangeListener(new View.OnScrollChangeListener() {
                 public void onScrollChange(View v, int sx, int sy, int oldx, int oldy) {
-                    topFade.setAlpha(Math.min(1f, sy / (float) dp(24)));
+                    content.setFadeActive(sy > 0);
                 }
             });
         }
         root.addView(content, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
         FrameLayout shell = new FrameLayout(this);
-        shell.setBackground(Glass.bg(this));
+        shell.setBackgroundColor(0x00000000);
         shell.addView(root, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-        Dock.overlay(shell, this, Dock.FAVORITE);
+        if (!Dock.isEmbedded(this)) Dock.overlay(shell, this, Dock.FAVORITE);
         setContentView(shell);
-        Bars.full(this, shell);
+        if (Dock.isEmbedded(this)) Bars.embedded(this); else Bars.full(this, root);
         render();
         fetchMissingStars();
     }
@@ -135,13 +129,20 @@ public class FavoritesActivity extends Activity implements Dock.Host {
     }
 
     void playEnter() {
+        if (Dock.isEmbedded(this)) { if (root != null) { root.animate().cancel(); root.setTranslationX(0f); root.setAlpha(1f); } return; }
         int d = Nav.pendingEnterDir;
-        if (d == 0 || root == null) return;
+        boolean full = Nav.pendingFullSlide;
         Nav.pendingEnterDir = 0;
-        root.setTranslationX(dp(24) * d);
-        root.setAlpha(0.94f);
-        root.animate().translationX(0f).alpha(1f).setDuration(220)
-                .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+        Nav.pendingFullSlide = false;
+        if (root == null) return;
+        if (!full || d == 0) {
+            root.animate().cancel();
+            root.setTranslationX(0f);
+            root.setAlpha(1f);
+            return;
+        }
+        float w = getResources().getDisplayMetrics().widthPixels;
+        Nav.enter(root, d * w);
     }
 
     @Override
@@ -262,7 +263,7 @@ public class FavoritesActivity extends Activity implements Dock.Host {
         title.setEllipsize(TextUtils.TruncateAt.MIDDLE);
         head.addView(title, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         TextView star = tv(stars >= 0 ? ("★ " + Gh.starText(stars)) : "★ …", 11, GOLD, false);
-        star.setPadding(dp(8), dp(3), dp(8), dp(3));
+        star.setPadding(dp(4), dp(3), 0, dp(3));
         star.setVisibility(View.VISIBLE);
         head.addView(star);
         box.addView(head);
@@ -276,21 +277,21 @@ public class FavoritesActivity extends Activity implements Dock.Host {
         String d = Prefs.descGet(this, full);
         if (d == null || d.isEmpty()) d = Preset.descOf(full);
         TextView desc = tv(d == null || d.isEmpty() ? "（没有简介）" : d, 12, SUB, false);
-        desc.setPadding(0, dp(5), 0, 0);
+        desc.setPadding(0, dp(6), 0, 0);
         desc.setSingleLine(false);
         desc.setMinLines(2);
         desc.setMaxLines(2);
         desc.setEllipsize(TextUtils.TruncateAt.END);
         box.addView(desc);
 
-        final TextView dl = tv("↓  下载文件", 14, ACC, true);
+        final TextView dl = tv("下载文件", 14, ACC, true);
         dl.setGravity(Gravity.CENTER);
         dl.setPadding(dp(10), dp(11), dp(10), dp(11));
         dl.setBackground(round(Glass.wash(ACC), 0, 16));
         PressFx.attach(dl);
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        dlp.topMargin = dp(11);
+        dlp.topMargin = dp(12);
         box.addView(dl, dlp);
 
         final TextView status = tv("", 11, SUB, false);
@@ -362,9 +363,10 @@ public class FavoritesActivity extends Activity implements Dock.Host {
         }
         leaving = true;
         int ret = Nav.enterForward ? -1 : 1;
-        Nav.pendingEnterDir = ret;
+        Nav.pendingEnterDir = 0;
         float w = c.getWidth();
-        c.animate().translationX(-ret * w).setDuration(180).withEndAction(new Runnable() {
+        c.animate().translationX(-ret * w).setDuration(Nav.EXIT_MS)
+                .setInterpolator(Nav.EASE).withEndAction(new Runnable() {
             public void run() {
                 doFinish();
             }

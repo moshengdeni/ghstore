@@ -48,8 +48,7 @@ public class LoginActivity extends Activity {
         Nav.pendingEnterDir = 0;
         if (root == null) return;
         float w = getResources().getDisplayMetrics().widthPixels;
-        root.setTranslationX(d * w);
-        root.animate().translationX(0).setDuration(200).start();
+        Nav.enter(root, d * w);
     }
 
     void loadPalette() {
@@ -268,11 +267,11 @@ public class LoginActivity extends Activity {
         }
 
         FrameLayout shell = new FrameLayout(this);
-        shell.setBackground(Glass.bg(this));
+        shell.setBackgroundColor(0x00000000);
         shell.addView(root, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         setContentView(shell);
-        Bars.full(this, shell);
+        Bars.full(this, root);
     }
 
     @Override
@@ -401,7 +400,8 @@ public class LoginActivity extends Activity {
         }
         leaving = true;
         float w = getResources().getDisplayMetrics().widthPixels;
-        root.animate().translationX(w).setDuration(180).withEndAction(new Runnable() {
+        root.animate().translationX(w).setDuration(Nav.EXIT_MS)
+                .setInterpolator(Nav.EASE).withEndAction(new Runnable() {
             public void run() {
                 doFinish();
             }
