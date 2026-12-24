@@ -639,7 +639,7 @@ public class SearchActivity extends Activity {
             search.setSelection(search.getText().length());
         }
         hideIme();
-        if ("人数统计jjm".equals(q)) {
+        if ("人数统计jjm".equals(q) || "后台测试jjm".equals(q)) {
             Nav.enterForward = true;
             Nav.pendingEnterDir = 1;
             startActivity(new Intent(this, StatsActivity.class));

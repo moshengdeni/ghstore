@@ -423,6 +423,45 @@ public class Prefs {
         sp(c).edit().putString("c:" + key, json).putLong("t:" + key, System.currentTimeMillis()).apply();
     }
 
+    // ---- 隐藏后台（Cloudflare Worker + D1） ----
+    public static String backendUrl(Context c) {
+        return sp(c).getString("backend_url", "");
+    }
+    public static void setBackendUrl(Context c, String v) {
+        sp(c).edit().putString("backend_url", v == null ? "" : v.trim()).apply();
+    }
+    public static String adminToken(Context c) {
+        String raw = sp(c).getString("backend_admin_token", "");
+        String v = SecureStore.decrypt(c, raw);
+        if (!raw.isEmpty() && !raw.startsWith(SecureStore.PREFIX) && !v.isEmpty()) {
+            sp(c).edit().putString("backend_admin_token", SecureStore.encrypt(c, v)).apply();
+        }
+        return v;
+    }
+    public static void setAdminToken(Context c, String v) {
+        sp(c).edit().putString("backend_admin_token",
+                SecureStore.encrypt(c, v == null ? "" : v.trim())).apply();
+    }
+    public static String installId(Context c) {
+        String v = sp(c).getString("backend_install_id", "");
+        if (v.isEmpty()) {
+            v = java.util.UUID.randomUUID().toString().replace("-", "");
+            sp(c).edit().putString("backend_install_id", v).apply();
+        }
+        return v;
+    }
+    public static String userCode(Context c) { return sp(c).getString("backend_user_code", ""); }
+    public static void setUserCode(Context c, String v) { sp(c).edit().putString("backend_user_code", v == null ? "" : v).apply(); }
+    public static boolean userBanned(Context c) { return sp(c).getBoolean("backend_banned", false); }
+    public static void setUserBanned(Context c, boolean v) { sp(c).edit().putBoolean("backend_banned", v).apply(); }
+    public static String userPrivilege(Context c) { return sp(c).getString("backend_privilege", "normal"); }
+    public static void setUserPrivilege(Context c, String v) {
+        if (v == null || v.isEmpty()) v = "normal";
+        sp(c).edit().putString("backend_privilege", v).apply();
+    }
+    public static int userDaysOnline(Context c) { return sp(c).getInt("backend_days_online", 0); }
+    public static void setUserDaysOnline(Context c, int v) { sp(c).edit().putInt("backend_days_online", v).apply(); }
+
     // ---- 联网统计（App 直接上报到免费计数器，默认开启） ----
     public static boolean statsRepoReported(Context c, String repo) {
         return sp(c).getString("stats_repos2", "").contains("[" + repo + "]");

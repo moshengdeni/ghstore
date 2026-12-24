@@ -1,160 +1,593 @@
 package cc.ghstore;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.graphics.Typeface;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.InputType;
 import android.view.Gravity;
+import android.view.View;
+import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
 
-/** 后台版：只显示简单的两项统计，每 60 秒自动更新。 */
+/** 隐藏控制台：低饱和玻璃界面，聚合设备编码、在线趋势和用户权限。 */
 public class StatsActivity extends Activity {
-
     Palette p;
-    int BG, CARD, LINE, TXT, SUB, DIM, ACC;
-
-    TextView usersView, timeView;
+    int CARD, LINE, TXT, SUB, DIM, ACC, OK, ERR;
     final Handler ui = new Handler(Looper.getMainLooper());
-    boolean active = true;
-    boolean loading = false;
+    boolean loading;
+
+    EditText urlEdit, tokenEdit;
+    TextView ownCode, ownMeta, statePill, privPill;
+    TextView todayVal, weekVal, totalVal, daysVal;
+    LinearLayout chartBox, usersBox, cfgBody;
+    TextView cfgToggle, usersHint;
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         p = Palette.of(this);
-        BG = p.bg; CARD = p.card; LINE = p.line; TXT = p.text; SUB = p.sub;
-        DIM = p.dim; ACC = p.accent;
+        CARD = p.card; LINE = p.line; TXT = p.text; SUB = p.sub; DIM = p.dim;
+        ACC = p.accent; OK = p.ok; ERR = p.err;
         buildUi();
-        long cached = Prefs.statsUsers(this);
-        if (cached >= 0) {
-            usersView.setText(String.valueOf(cached));
-            long ts = Prefs.statsUsersTs(this);
-            if (ts > 0) {
-                timeView.setText("更新于 " + new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date(ts)));
-            }
-        }
-        refresh();
+        refreshAll();
     }
 
-    int dp(int v) {
-        return (int) (v * getResources().getDisplayMetrics().density);
-    }
+    int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density); }
 
     TextView tv(String s, int sp, int color, boolean bold) {
         TextView t = new TextView(this);
         t.setText(s);
-        t.setTextSize(sp < 12 ? 12 : sp);
+        t.setTextSize(Math.max(9, sp));
         t.setTextColor(color);
         if (bold) t.setTypeface(null, Typeface.BOLD);
         return t;
     }
 
+    TextView label(String s) {
+        TextView t = tv(s, 10, DIM, true);
+        t.setLetterSpacing(0.12f);
+        return t;
+    }
+
+    TextView pill(String text, int color) {
+        TextView t = tv(text, 10, color, true);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(dp(9), dp(4), dp(9), dp(4));
+        t.setBackground(Glass.make(this, (color & 0x00FFFFFF) | 0x1F000000,
+                (color & 0x00FFFFFF) | 0x55000000, 999, false));
+        return t;
+    }
+
+    TextView miniBtn(String text) {
+        TextView t = tv(text, 11, SUB, true);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(dp(9), dp(5), dp(9), dp(5));
+        t.setBackground(Glass.make(this, CARD, LINE, 10, false));
+        PressFx.attach(t);
+        return t;
+    }
+
+    EditText input(String hint) {
+        EditText e = new EditText(this);
+        e.setHint(hint);
+        e.setHintTextColor(DIM);
+        e.setTextColor(TXT);
+        e.setTextSize(12);
+        e.setSingleLine(true);
+        e.setPadding(dp(11), dp(9), dp(11), dp(9));
+        e.setBackground(Glass.make(this, p.bg, LINE, 11, false));
+        return e;
+    }
+
+    LinearLayout card(int radius) {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setPadding(dp(16), dp(14), dp(16), dp(14));
+        c.setBackground(Glass.make(this, CARD, LINE, radius, true));
+        return c;
+    }
+
+    LinearLayout.LayoutParams cardLp() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(12);
+        return lp;
+    }
+
     void buildUi() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackground(Glass.bg(this));
-        root.setFitsSystemWindows(false);
-        root.setGravity(Gravity.CENTER_HORIZONTAL);
-        root.setPadding(dp(20), dp(24), dp(20), dp(20));
+        root.setPadding(dp(18), dp(16), dp(18), dp(28));
 
-        TextView title = tv("统计后台", 19, TXT, true);
-        title.setGravity(Gravity.CENTER);
-        title.setPadding(0, dp(30), 0, dp(20));
-        root.addView(title);
+        // 顶部：极简控制台标识，不使用高饱和色块
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        TextView back = tv("‹", 25, TXT, false);
+        back.setPadding(dp(2), 0, dp(8), 0);
+        back.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { finish(); } });
+        top.addView(back);
+        LinearLayout titles = new LinearLayout(this);
+        titles.setOrientation(LinearLayout.VERTICAL);
+        TextView kicker = label("GH / PRIVATE CONSOLE");
+        kicker.setTextColor(ACC);
+        titles.addView(kicker);
+        titles.addView(tv("隐藏控制台", 21, TXT, true));
+        top.addView(titles, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        TextView refresh = miniBtn("刷新");
+        refresh.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { refreshAll(); } });
+        top.addView(refresh);
+        root.addView(top);
 
-        TextView[] ref = new TextView[1];
-        LinearLayout c1 = metric("累计使用人数", ref, 0);
-        usersView = ref[0];
-        root.addView(c1, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        TextView intro = tv("设备身份、在线趋势和权限管理", 11, DIM, false);
+        intro.setPadding(0, dp(4), 0, dp(10));
+        root.addView(intro);
 
-        timeView = tv("更新于 --:--:--", 11, DIM, false);
-        timeView.setGravity(Gravity.CENTER);
-        timeView.setPadding(0, dp(16), 0, 0);
-        root.addView(timeView);
+        // 设备卡：模块化编号、编码、状态和快捷操作
+        LinearLayout hero = card(24);
+        hero.addView(label("01 / DEVICE IDENTITY"));
+        LinearLayout codeRow = new LinearLayout(this);
+        codeRow.setOrientation(LinearLayout.HORIZONTAL);
+        codeRow.setGravity(Gravity.CENTER_VERTICAL);
+        ownCode = tv("—", 23, TXT, true);
+        ownCode.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        ownCode.setLetterSpacing(0.05f);
+        codeRow.addView(ownCode, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout badges = new LinearLayout(this);
+        badges.setOrientation(LinearLayout.HORIZONTAL);
+        statePill = pill("未连接", DIM);
+        privPill = pill("普通", SUB);
+        badges.addView(statePill);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        blp.leftMargin = dp(6);
+        badges.addView(privPill, blp);
+        codeRow.addView(badges);
+        LinearLayout.LayoutParams crlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        crlp.topMargin = dp(9);
+        hero.addView(codeRow, crlp);
+        ownMeta = tv("在线天数 —  ·  等待连接后台", 11, DIM, false);
+        ownMeta.setPadding(0, dp(7), 0, dp(2));
+        hero.addView(ownMeta);
+        LinearLayout heroActions = new LinearLayout(this);
+        heroActions.setOrientation(LinearLayout.HORIZONTAL);
+        TextView copy = miniBtn("复制编码");
+        copy.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                String c = Prefs.userCode(StatsActivity.this);
+                if (c.isEmpty()) return;
+                android.content.ClipboardManager cm = (android.content.ClipboardManager)
+                        getSystemService(CLIPBOARD_SERVICE);
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("代码货架用户编码", c));
+                toast("已复制 " + c);
+            }
+        });
+        heroActions.addView(copy);
+        TextView test = miniBtn("停用页预览");
+        test.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                startActivity(new android.content.Intent(StatsActivity.this, BannedActivity.class)
+                        .putExtra("preview", true));
+                overridePendingTransition(0, 0);
+            }
+        });
+        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        tl.leftMargin = dp(8);
+        heroActions.addView(test, tl);
+        LinearLayout.LayoutParams halp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        halp.topMargin = dp(13);
+        hero.addView(heroActions, halp);
+        root.addView(hero, cardLp());
 
-        setContentView(root);
-        Bars.full(this, root);
+        // 指标卡：2×2，数字优先、低对比标签
+        LinearLayout row1 = new LinearLayout(this);
+        row1.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout row2 = new LinearLayout(this);
+        row2.setOrientation(LinearLayout.HORIZONTAL);
+        todayVal = metric(row1, "今日在线", "今天活跃设备");
+        weekVal = metric(row1, "7 日在线", "去重设备");
+        totalVal = metric(row2, "累计用户", "已注册设备");
+        daysVal = metric(row2, "设备天数", "本机在线天数");
+        root.addView(row1, cardLp());
+        LinearLayout.LayoutParams r2lp = cardLp();
+        r2lp.topMargin = dp(8);
+        root.addView(row2, r2lp);
+
+        // 7 日趋势
+        LinearLayout chart = card(20);
+        chart.addView(label("02 / ACTIVITY"));
+        TextView chartTitle = tv("近 7 日在线趋势", 14, TXT, true);
+        chartTitle.setPadding(0, dp(6), 0, dp(10));
+        chart.addView(chartTitle);
+        chartBox = new LinearLayout(this);
+        chartBox.setOrientation(LinearLayout.VERTICAL);
+        chart.addView(chartBox);
+        root.addView(chart, cardLp());
+
+        // 用户管理
+        LinearLayout users = card(20);
+        users.addView(label("03 / OPERATORS"));
+        TextView usersTitle = tv("用户与权限", 14, TXT, true);
+        usersTitle.setPadding(0, dp(6), 0, 0);
+        users.addView(usersTitle);
+        usersHint = tv("等待后台数据…", 11, DIM, false);
+        usersHint.setPadding(0, dp(6), 0, dp(6));
+        users.addView(usersHint);
+        usersBox = new LinearLayout(this);
+        usersBox.setOrientation(LinearLayout.VERTICAL);
+        users.addView(usersBox);
+        root.addView(users, cardLp());
+
+        // 连接设置：默认收起，未配置时自动展开
+        LinearLayout cfg = card(20);
+        LinearLayout cfgHead = new LinearLayout(this);
+        cfgHead.setOrientation(LinearLayout.HORIZONTAL);
+        cfgHead.setGravity(Gravity.CENTER_VERTICAL);
+        cfgHead.addView(label("04 / CONNECTION"), new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        cfgToggle = tv("展开", 11, ACC, true);
+        cfgHead.addView(cfgToggle);
+        cfg.addView(cfgHead);
+        cfgBody = new LinearLayout(this);
+        cfgBody.setOrientation(LinearLayout.VERTICAL);
+        cfgBody.setPadding(0, dp(8), 0, 0);
+        urlEdit = input("CloudBase 地址（留空使用默认）");
+        urlEdit.setText(Prefs.backendUrl(this));
+        cfgBody.addView(urlEdit);
+        tokenEdit = input("粘贴 cloudbase-admin-token.txt 全文（管理员 Key）");
+        tokenEdit.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        tokenEdit.setText(Prefs.adminToken(this));
+        LinearLayout.LayoutParams tokenLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        tokenLp.topMargin = dp(8);
+        cfgBody.addView(tokenEdit, tokenLp);
+        TextView save = miniBtn("保存连接");
+        save.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                Prefs.setBackendUrl(StatsActivity.this, urlEdit.getText().toString());
+                Prefs.setAdminToken(StatsActivity.this, tokenEdit.getText().toString());
+                refreshAll();
+            }
+        });
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        slp.topMargin = dp(10);
+        cfgBody.addView(save, slp);
+        cfg.addView(cfgBody);
+        final boolean missing = Prefs.adminToken(this).isEmpty();
+        cfgBody.setVisibility(missing ? View.VISIBLE : View.GONE);
+        cfgToggle.setText(missing ? "收起" : "展开");
+        cfgToggle.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                boolean show = cfgBody.getVisibility() != View.VISIBLE;
+                cfgBody.setVisibility(show ? View.VISIBLE : View.GONE);
+                cfgToggle.setText(show ? "收起" : "展开");
+            }
+        });
+        cfgHead.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { cfgToggle.performClick(); }
+        });
+        root.addView(cfg, cardLp());
+
+        TextView foot = tv("代码货架 · PRIVATE BUILD · 仅用于测试与设备管理", 9, DIM, false);
+        foot.setGravity(Gravity.CENTER);
+        foot.setLetterSpacing(0.08f);
+        foot.setPadding(0, dp(22), 0, 0);
+        root.addView(foot);
+
+        ScrollView sv = new ScrollView(this);
+        sv.setVerticalScrollBarEnabled(false);
+        sv.setBackground(Glass.bg(this));
+        sv.addView(root, new ScrollView.LayoutParams(
+                ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
+        setContentView(sv);
+        Bars.full(this, sv);
     }
 
-    LinearLayout metric(String label, TextView[] out, int topMargin) {
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setGravity(Gravity.CENTER);
-        card.setPadding(dp(16), dp(20), dp(16), dp(22));
-        card.setBackground(Glass.make(this, CARD, LINE, 18, true));
-        if (topMargin > 0) {
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            lp.topMargin = topMargin;
-            card.setLayoutParams(lp);
+    TextView metric(LinearLayout row, String title, String hint) {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setPadding(dp(14), dp(13), dp(14), dp(13));
+        c.setBackground(Glass.make(this, CARD, LINE, 18, true));
+        c.addView(label(title));
+        TextView value = tv("—", 25, TXT, true);
+        value.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        value.setPadding(0, dp(7), 0, dp(2));
+        c.addView(value);
+        TextView h = tv(hint, 10, DIM, false);
+        c.addView(h);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        row.addView(c, lp);
+        if (row.getChildCount() == 1) {
+            // second card gets left margin through the row's second layout pass
         }
-        TextView l = tv(label, 13, SUB, false);
-        l.setGravity(Gravity.CENTER);
-        card.addView(l);
-        TextView v = tv("—", 34, TXT, true);
-        v.setGravity(Gravity.CENTER);
-        v.setPadding(0, dp(8), 0, 0);
-        card.addView(v);
-        if (out != null) out[0] = v;
-        return card;
+        return value;
     }
 
-    void refresh() {
+    void styleMetricSpacing(LinearLayout row) {
+        if (row.getChildCount() < 2) return;
+        View v = row.getChildAt(0);
+        LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) v.getLayoutParams();
+        lp.rightMargin = dp(8);
+        v.setLayoutParams(lp);
+    }
+
+    void toast(String s) { android.widget.Toast.makeText(this, s, android.widget.Toast.LENGTH_SHORT).show(); }
+
+    String privLabel(String priv) {
+        if ("vip".equals(priv)) return "VIP";
+        if ("admin".equals(priv)) return "管理";
+        return "普通";
+    }
+
+    int privColor(String priv) {
+        if ("admin".equals(priv)) return OK;
+        if ("vip".equals(priv)) return ACC;
+        return SUB;
+    }
+
+    void paintOwn(JSONObject beat) {
+        String code = Prefs.userCode(this);
+        ownCode.setText(code.isEmpty() ? "—" : code);
+        int days = beat != null ? beat.optInt("days_online", Prefs.userDaysOnline(this))
+                : Prefs.userDaysOnline(this);
+        ownMeta.setText("在线 " + days + " 天  ·  "
+                + (Backend.base(this).isEmpty() ? "等待连接后台" : "设备身份已同步"));
+        boolean banned = Prefs.userBanned(this);
+        statePill.setText(banned ? "已停用" : (Backend.base(this).isEmpty() ? "未连接" : "正常"));
+        statePill.setTextColor(banned ? ERR : (Backend.base(this).isEmpty() ? DIM : OK));
+        String priv = Prefs.userPrivilege(this);
+        privPill.setText(privLabel(priv));
+        privPill.setTextColor(privColor(priv));
+    }
+
+    void updateStats(JSONObject o) {
+        if (o == null) return;
+        if (o.has("today_online")) todayVal.setText(String.valueOf(o.optInt("today_online", 0)));
+        if (o.has("total_users")) totalVal.setText(String.valueOf(o.optInt("total_users", 0)));
+        if (o.has("online_7d_unique")) weekVal.setText(String.valueOf(o.optInt("online_7d_unique", 0)));
+        daysVal.setText(String.valueOf(Prefs.userDaysOnline(this)));
+        JSONArray days = o.optJSONArray("days");
+        if (days != null) paintChart(days);
+    }
+
+    void paintChart(JSONArray days) {
+        chartBox.removeAllViews();
+        if (days == null || days.length() == 0) {
+            chartBox.addView(tv("暂无 7 日在线数据", 12, DIM, false));
+            return;
+        }
+        int max = 1;
+        for (int i = 0; i < days.length(); i++) {
+            JSONObject d = days.optJSONObject(i);
+            if (d != null) max = Math.max(max, d.optInt("count", 0));
+        }
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.BOTTOM);
+        row.setMinimumHeight(dp(118));
+        for (int i = 0; i < days.length(); i++) {
+            JSONObject d = days.optJSONObject(i);
+            int count = d == null ? 0 : d.optInt("count", 0);
+            String day = d == null ? "" : d.optString("day", "");
+            LinearLayout col = new LinearLayout(this);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+            TextView value = tv(String.valueOf(count), 10, SUB, true);
+            value.setGravity(Gravity.CENTER);
+            col.addView(value);
+            View bar = new View(this);
+            int h = Math.max(dp(4), dp(6 + 62 * count / max));
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(15), h);
+            blp.topMargin = dp(5);
+            bar.setBackground(Glass.make(this, (ACC & 0x00FFFFFF) | 0x99000000,
+                    (ACC & 0x00FFFFFF) | 0xCC000000, 5, false));
+            col.addView(bar, blp);
+            TextView label = tv(day.length() > 5 ? day.substring(day.length() - 5) : day,
+                    9, DIM, false);
+            label.setGravity(Gravity.CENTER);
+            label.setPadding(0, dp(6), 0, 0);
+            col.addView(label);
+            row.addView(col, new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            if (!Motion.reduced(this)) {
+                bar.setScaleY(0f);
+                bar.setPivotY(h);
+                bar.animate().scaleY(1f).setStartDelay(i * 35L)
+                        .setDuration(Motion.CARD_MS).setInterpolator(Motion.STANDARD).start();
+            }
+        }
+        chartBox.addView(row, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+    }
+
+    void paintUsers(JSONArray arr) {
+        usersBox.removeAllViews();
+        if (arr == null) return;
+        usersHint.setText("共 " + arr.length() + " 个设备 · 拉黑 / 特权 / 改码均立即生效");
+        if (arr.length() == 0) {
+            usersBox.addView(tv("暂无用户，等待设备上报心跳", 12, DIM, false));
+            return;
+        }
+        for (int i = 0; i < arr.length(); i++) {
+            final JSONObject u = arr.optJSONObject(i);
+            if (u == null) continue;
+            final String code = u.optString("code", "");
+            final String priv = u.optString("privilege", "normal");
+            final boolean banned = bool(u, "banned");
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.VERTICAL);
+            row.setPadding(dp(12), dp(10), dp(12), dp(10));
+            row.setBackground(Glass.make(this, p.bg, LINE, 13, false));
+            LinearLayout top = new LinearLayout(this);
+            top.setOrientation(LinearLayout.HORIZONTAL);
+            top.setGravity(Gravity.CENTER_VERTICAL);
+            TextView c = tv(code, 13, TXT, true);
+            c.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+            top.addView(c, new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            top.addView(pill(banned ? "已拉黑" : privLabel(priv), banned ? ERR : privColor(priv)));
+            row.addView(top);
+            TextView meta = tv("在线 " + u.optInt("days_online", 0) + " 天  ·  "
+                    + timeText(u.optLong("last_seen", 0)) + "  ·  " + u.optString("app_version", "—"),
+                    10, DIM, false);
+            meta.setPadding(0, dp(5), 0, dp(7));
+            row.addView(meta);
+            LinearLayout actions = new LinearLayout(this);
+            actions.setOrientation(LinearLayout.HORIZONTAL);
+            TextView ban = miniBtn(banned ? "解除" : "拉黑");
+            ban.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) { updateUser(code, true, !banned, false, null, null); }
+            });
+            actions.addView(ban);
+            TextView privilege = miniBtn("特权");
+            privilege.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    String next = "normal".equals(priv) ? "vip" : ("vip".equals(priv) ? "admin" : "normal");
+                    updateUser(code, false, false, true, next, null);
+                }
+            });
+            LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            l.leftMargin = dp(6);
+            actions.addView(privilege, l);
+            TextView codeBtn = miniBtn("改码");
+            codeBtn.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) { promptCode(code); }
+            });
+            l = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            l.leftMargin = dp(6);
+            actions.addView(codeBtn, l);
+            row.addView(actions);
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            rlp.topMargin = dp(7);
+            usersBox.addView(row, rlp);
+        }
+    }
+
+    boolean bool(JSONObject o, String key) {
+        if (o == null || !o.has(key) || o.isNull(key)) return false;
+        Object v = o.opt(key);
+        if (v instanceof Boolean) return (Boolean) v;
+        String s = String.valueOf(v);
+        return "true".equalsIgnoreCase(s) || "1".equals(s);
+    }
+
+    long timeMs(JSONObject o, String key) {
+        if (o == null) return 0L;
+        Object v = o.opt(key);
+        if (v instanceof Number) return ((Number) v).longValue();
+        if (v == null) return 0L;
+        String s = String.valueOf(v).trim();
+        try {
+            if (s.length() >= 19) s = s.substring(0, 19).replace('T', ' ');
+            Date d = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).parse(s);
+            return d == null ? 0L : d.getTime();
+        } catch (Exception ignore) { return 0L; }
+    }
+
+    String timeText(long t) {
+        if (t <= 0) return "—";
+        return new SimpleDateFormat("MM-dd HH:mm", Locale.US).format(new Date(t));
+    }
+
+    void refreshAll() {
         if (loading) return;
         loading = true;
+        styleMetricSpacing((LinearLayout) todayVal.getParent().getParent());
+        styleMetricSpacing((LinearLayout) totalVal.getParent().getParent());
+        final boolean hasToken = !Prefs.adminToken(this).isEmpty();
+        final boolean hasBase = !Backend.base(this).isEmpty();
         new Thread(new Runnable() {
             public void run() {
-                final long users = StatsClient.hitGet("all_u");
+                JSONObject beat = null, stats = null;
+                JSONArray users = null;
+                String err = null;
+                try {
+                    if (hasBase) beat = Backend.heartbeat(StatsActivity.this, 2500);
+                } catch (Exception e) { err = e.getMessage() == null ? "后台未连接" : e.getMessage(); }
+                try {
+                    if (hasBase && hasToken) {
+                        stats = Backend.adminStats(StatsActivity.this, 3500);
+                        users = Backend.adminUsers(StatsActivity.this, "", 3500);
+                    }
+                } catch (Exception e) { err = e.getMessage() == null ? "管理接口失败" : e.getMessage(); }
+                final JSONObject fb = beat, fs = stats; final JSONArray fu = users; final String fe = err;
                 ui.post(new Runnable() {
                     public void run() {
                         loading = false;
-                        if (!active) return;
-                        if (users >= 0) {
-                            Prefs.setStatsUsers(StatsActivity.this, users);
-                            usersView.setText(String.valueOf(users));
-                            timeView.setText("更新于 " + new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date()));
-                        } else if (Prefs.statsUsers(StatsActivity.this) < 0) {
-                            usersView.setText("—");
+                        paintOwn(fb);
+                        if (fb != null) updateStats(fb);
+                        if (fs != null) updateStats(fs);
+                        if (fs == null) {
+                            todayVal.setText("—"); weekVal.setText("—");
                         }
+                        if (fu != null) paintUsers(fu);
+                        if (!hasBase) usersHint.setText("CloudBase 地址为空，请检查连接设置。");
+                        else if (!hasToken) usersHint.setText("需要 CloudBase API Key 才能加载用户列表。");
+                        else if (fe != null) usersHint.setText("加载失败：" + fe);
                     }
                 });
             }
         }).start();
     }
 
-    final Runnable tick = new Runnable() {
-        public void run() {
-            if (!active) return;
-            refresh();
-            ui.postDelayed(this, 60000);
-        }
-    };
-
-    @Override
-    protected void onResume() {
-        super.onResume();
-        active = true;
-        ui.removeCallbacks(tick);
-        ui.postDelayed(tick, 60000);
-        refresh();
+    void updateUser(final String code, final boolean hasBanned, final boolean banned,
+                    final boolean hasPriv, final String priv, final String newCode) {
+        new Thread(new Runnable() {
+            public void run() {
+                String err = null;
+                try {
+                    Backend.adminUpdate(StatsActivity.this, code, hasBanned, banned,
+                            hasPriv, priv, newCode, 3500);
+                } catch (Exception e) { err = e.getMessage() == null ? "修改失败" : e.getMessage(); }
+                final String fe = err;
+                ui.post(new Runnable() {
+                    public void run() {
+                        if (fe != null) toast("修改失败：" + fe);
+                        refreshAll();
+                    }
+                });
+            }
+        }).start();
     }
 
-    @Override
-    protected void onPause() {
-        super.onPause();
-        active = false;
-        ui.removeCallbacks(tick);
+    void promptCode(final String old) {
+        final EditText e = input("新的用户编码，例如 GH-XXXXXX");
+        e.setText(old);
+        new AlertDialog.Builder(this)
+                .setTitle("修改用户编码")
+                .setView(e)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("保存", new android.content.DialogInterface.OnClickListener() {
+                    public void onClick(android.content.DialogInterface d, int w) {
+                        String nc = e.getText().toString().trim();
+                        if (!nc.isEmpty()) updateUser(old, false, false, false, null, nc);
+                    }
+                }).show();
     }
 
-    @Override
-    protected void onDestroy() {
+    @Override protected void onDestroy() {
         super.onDestroy();
         ui.removeCallbacksAndMessages(null);
     }

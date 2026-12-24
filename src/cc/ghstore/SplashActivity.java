@@ -209,6 +209,24 @@ public class SplashActivity extends Activity {
         if (going || isFinishing()) return;
         going = true;
         ui.removeCallbacksAndMessages(null);
+        new Thread(new Runnable() {
+            public void run() {
+                final boolean banned = Backend.heartbeatSync(SplashActivity.this, 1800);
+                runOnUiThread(new Runnable() {
+                    public void run() {
+                        if (isFinishing() || isDestroyed()) return;
+                        if (banned) {
+                            startActivity(new Intent(SplashActivity.this, BannedActivity.class));
+                            overridePendingTransition(0, 0);
+                            finish();
+                        } else enterAfterCheck();
+                    }
+                });
+            }
+        }).start();
+    }
+
+    void enterAfterCheck() {
         if (!Prefs.onboarded(this)) {
             startActivity(new Intent(this, OnboardingActivity.class));
             overridePendingTransition(0, 0);

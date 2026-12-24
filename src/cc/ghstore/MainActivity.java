@@ -1733,7 +1733,7 @@ public class MainActivity extends Activity implements Dock.Host {
             return;
         }
         hideIme();
-        if ("人数统计jjm".equals(raw)) {
+        if ("人数统计jjm".equals(raw) || "后台测试jjm".equals(raw)) {
             search.setText("");
             Nav.enterForward = true;
             Nav.pendingEnterDir = 1;
