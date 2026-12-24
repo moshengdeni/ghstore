@@ -332,6 +332,11 @@ public class DownloadActivity extends Activity implements Dock.Host {
                         File guess = new File(new File(getExternalFilesDir(null), "apk"), Prefs.safe(it.name));
                         if (guess.exists()) it.file = guess;
                     }
+                    if (it.name != null && !it.name.toLowerCase().endsWith(".apk")
+                            && !it.name.toLowerCase().endsWith(".zip")
+                            && it.file != null && it.file.getName().toLowerCase().endsWith(".apk")) {
+                        it.name = it.file.getName();
+                    }
                     if (it.name == null || it.name.isEmpty()) {
                         it.name = it.file != null ? it.file.getName() : "未命名";
                     }
@@ -855,13 +860,15 @@ public class DownloadActivity extends Activity implements Dock.Host {
             } catch (Exception ignore) {
             }
             req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
-            req.setDestinationInExternalFilesDir(this, "apk", it.name);
+            boolean rootModule = it.repo != null && it.repo.startsWith("Root 模块");
+            req.setDestinationInExternalFilesDir(this, rootModule ? "root_modules" : "apk", it.name);
             req.addRequestHeader("User-Agent", Net.ua);
             if (Build.VERSION.SDK_INT >= 24) req.setAllowedOverMetered(true);
             long id = dm.enqueue(req);
             if (it.repo != null && !it.repo.isEmpty()) {
                 Prefs.putDownload(this, id, it.name, it.repo,
-                        new File(getExternalFilesDir(null), "apk/" + it.name).getAbsolutePath(), it.version);
+                        new File(getExternalFilesDir(rootModule ? "root_modules" : null),
+                                (rootModule ? "" : "apk/") + it.name).getAbsolutePath(), it.version);
                 StatsClient.reportDownload(this, it.repo);
             }
             toast("已重新下载");

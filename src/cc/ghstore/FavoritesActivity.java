@@ -31,8 +31,9 @@ public class FavoritesActivity extends Activity implements Dock.Host {
     LinearLayout root, listBox;
     int cardAnim = 0;
     View contentView;
-    TextView syncView;
+    TextView syncView, favChip0, favChip1;
     boolean syncing = false;
+    int favTab = 0;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -85,6 +86,33 @@ public class FavoritesActivity extends Activity implements Dock.Host {
         tlp.gravity = Gravity.START | Gravity.CENTER_VERTICAL;
         top.addView(title, tlp);
         root.addView(top);
+
+        // 收藏分类：项目收藏 / 模块收藏（模块收藏仅保存在本机）
+        LinearLayout catRow = new LinearLayout(this);
+        catRow.setOrientation(LinearLayout.HORIZONTAL);
+        catRow.setGravity(Gravity.CENTER_VERTICAL);
+        catRow.setPadding(dp(16), 0, dp(16), 6);
+        favChip0 = tv("项目收藏", 12, ONACC, true);
+        favChip1 = tv("模块收藏", 12, SUB, true);
+        for (int i = 0; i < 2; i++) {
+            final int idx = i;
+            TextView chip = i == 0 ? favChip0 : favChip1;
+            chip.setPadding(dp(12), dp(6), dp(12), dp(6));
+            PressFx.attach(chip);
+            chip.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    favTab = idx;
+                    styleFavChips();
+                    render();
+                }
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            lp.rightMargin = dp(8);
+            catRow.addView(chip, lp);
+        }
+        root.addView(catRow);
+        styleFavChips();
 
         syncView = tv("", 11, DIM, false);
         syncView.setGravity(Gravity.START);
@@ -152,6 +180,11 @@ public class FavoritesActivity extends Activity implements Dock.Host {
             recreate();
             return;
         }
+        if (favTab == 1) {
+            if (listBox != null) render();
+            playEnter();
+            return;
+        }
         if (listBox != null) render();
         fetchMissingStars();
         if (Prefs.loggedIn(this)) syncFromGithub();
@@ -206,12 +239,15 @@ public class FavoritesActivity extends Activity implements Dock.Host {
         listBox.removeAllViews();
         cardAnim = 0;
         if (syncView != null) {
-            if (Prefs.loggedIn(this)) {
+            if (favTab == 1) {
+                syncView.setText("模块收藏仅保存在本机，不参与 GitHub 同步");
+            } else if (Prefs.loggedIn(this)) {
                 syncView.setText("已与 GitHub @" + Prefs.ghUser(this) + " 的星标同步");
             } else {
                 syncView.setText("本地收藏  登录 GitHub 后可多设备同步");
             }
         }
+        if (favTab == 1) { renderModules(); return; }
         List<String> favs = Prefs.favList(this);
         if (favs.isEmpty()) {
             LinearLayout empty = new LinearLayout(this);
@@ -347,6 +383,154 @@ public class FavoritesActivity extends Activity implements Dock.Host {
             Springs.scale(wrap, 1f - 0.06f * f, 1f, delay, 240f, 22f, null);
         }
         listBox.addView(wrap, wlp);
+    }
+
+    void styleFavChips() {
+        if (favChip0 == null || favChip1 == null) return;
+        TextView[] chips = {favChip0, favChip1};
+        for (int i = 0; i < 2; i++) {
+            boolean on = i == favTab;
+            chips[i].setTextColor(on ? ONACC : SUB);
+            chips[i].setBackground(on ? Glass.make(this, ACC, 0, 999, false)
+                    : Glass.make(this, 0, LINE, 999, false));
+        }
+    }
+
+    void renderModules() {
+        List<RootModule> favs = RootModule.favorites(this);
+        if (favs.isEmpty()) {
+            LinearLayout empty = new LinearLayout(this);
+            empty.setOrientation(LinearLayout.VERTICAL);
+            empty.setGravity(Gravity.CENTER);
+            empty.setPadding(0, dp(90), 0, 0);
+            TextView ic = tv("☆", 40, LINE, true);
+            ic.setGravity(Gravity.CENTER);
+            empty.addView(ic);
+            TextView t = tv("还没有收藏模块", 15, SUB, false);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(0, dp(10), 0, 0);
+            empty.addView(t);
+            TextView h = tv("在 Root 模块页点 ☆ 即可收藏", 12, DIM, false);
+            h.setGravity(Gravity.CENTER);
+            h.setPadding(0, dp(6), 0, 0);
+            empty.addView(h);
+            listBox.addView(empty);
+            return;
+        }
+        for (RootModule m : favs) addModuleCard(m);
+    }
+
+    void addModuleCard(final RootModule m) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16), dp(12), dp(16), dp(12));
+        box.setBackground(round(CARD, LINE, 18));
+
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        View icon = RootModuleIcon.make(this, m, 32);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(32), dp(32));
+        ilp.rightMargin = dp(8);
+        head.addView(icon, ilp);
+        TextView title = tv(m.name, 15, TXT, true);
+        title.setSingleLine(true);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        head.addView(title, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        final TextView fav = tv("★", 18, GOLD, false);
+        fav.setPadding(dp(8), dp(2), 0, dp(2));
+        PressFx.attach(fav);
+        fav.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                RootModule.toggleFavorite(FavoritesActivity.this, m);
+                toast("已取消收藏");
+                render();
+            }
+        });
+        head.addView(fav);
+        box.addView(head);
+
+        TextView line = tv(m.id + "  ·  " + m.source, 11, DIM, false);
+        line.setSingleLine(true);
+        line.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        line.setPadding(0, dp(3), 0, 0);
+        box.addView(line);
+
+        TextView desc = tv(m.summary == null || m.summary.isEmpty() ? "（没有简介）" : m.summary,
+                12, SUB, false);
+        desc.setPadding(0, dp(6), 0, 0);
+        desc.setMinLines(2);
+        desc.setMaxLines(2);
+        desc.setEllipsize(TextUtils.TruncateAt.END);
+        box.addView(desc);
+
+        LinearLayout ops = new LinearLayout(this);
+        ops.setOrientation(LinearLayout.HORIZONTAL);
+        ops.setPadding(0, dp(10), 0, 0);
+        boolean isApk = "LSPosed".equals(m.source);
+        TextView dl = tv(isApk ? "下载 APK" : "下载 ZIP", 14, ACC, true);
+        if (m.githubModule) dl.setVisibility(View.GONE);
+        dl.setGravity(Gravity.CENTER);
+        dl.setPadding(dp(10), dp(10), dp(10), dp(10));
+        dl.setBackground(round(Glass.wash(ACC), 0, 16));
+        PressFx.attach(dl);
+        dl.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                RootModule.download(FavoritesActivity.this, m.downloadUrl,
+                        m.id + "-" + m.version + ("LSPosed".equals(m.source) ? ".apk" : ".zip"), m.name);
+            }
+        });
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        ops.addView(dl, dlp);
+        TextView detail = tv("详情", 14, ACC, true);
+        detail.setGravity(Gravity.CENTER);
+        detail.setPadding(dp(10), dp(10), dp(10), dp(10));
+        detail.setBackground(round(0, LINE, 16));
+        PressFx.attach(detail);
+        detail.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { openModuleDetail(m); }
+        });
+        LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        vlp.leftMargin = dp(8);
+        ops.addView(detail, vlp);
+        box.addView(ops);
+
+        box.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { openModuleDetail(m); }
+        });
+        PressFx.attach(box);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(12);
+        listBox.addView(box, lp);
+    }
+
+    void openModuleDetail(RootModule m) {
+        if (m.githubModule) {
+            Intent gi = new Intent(this, DetailActivity.class);
+            gi.putExtra("repo", m.id);
+            startActivity(gi);
+            return;
+        }
+        Intent i = new Intent(this, RootModuleDetailActivity.class);
+        i.putExtra("source", m.source);
+        i.putExtra("id", m.id);
+        i.putExtra("name", m.name);
+        i.putExtra("summary", m.summary);
+        i.putExtra("author", m.author);
+        i.putExtra("version", m.version);
+        i.putExtra("downloadUrl", m.downloadUrl);
+        i.putExtra("sourceUrl", m.sourceUrl);
+        i.putExtra("readmeUrl", m.readmeUrl);
+        i.putExtra("detailUrl", m.detailUrl);
+        i.putExtra("license", m.license);
+        i.putExtra("metamodule", m.metamodule);
+        i.putExtra("zygisk", m.zygisk);
+        i.putExtra("verified", m.verified);
+        i.putExtra("stars", m.stars);
+        startActivity(i);
     }
 
     void toast(String s) {

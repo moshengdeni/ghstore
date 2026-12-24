@@ -3,21 +3,76 @@ package cc.ghstore;
 import android.view.MotionEvent;
 import android.view.View;
 
-/** 按钮按压：轻微缩小，松手用弹簧回弹（阻尼弹性微缩反馈）。 */
+/** 全局按压反馈：按下缩小下沉，松开先轻回弹再稳定；快速连点从当前状态续接。 */
 public class PressFx {
     public static void attach(final View v) {
         if (v == null) return;
         v.setOnTouchListener(new View.OnTouchListener() {
-            public boolean onTouch(View view, MotionEvent e) {
+            public boolean onTouch(final View view, MotionEvent e) {
+                if (!view.isEnabled() || Motion.reduced(view.getContext())) return false;
                 int a = e.getActionMasked();
                 if (a == MotionEvent.ACTION_DOWN) {
                     view.animate().cancel();
-                    view.animate().scaleX(0.93f).scaleY(0.93f).setDuration(70).start();
+                    view.animate().scaleX(Motion.PRESS_SCALE).scaleY(Motion.PRESS_SCALE)
+                            .translationY(Motion.dp(view.getContext(), 1))
+                            .setDuration(Motion.PRESS_IN_MS)
+                            .setInterpolator(Motion.STANDARD).start();
                 } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
                     view.animate().cancel();
-                    Springs.scale(view, Math.min(view.getScaleX(), 0.999f), 1f, 0, null);
+                    view.animate().scaleX(Motion.REBOUND_SCALE).scaleY(Motion.REBOUND_SCALE)
+                            .translationY(0f)
+                            .setDuration(80)
+                            .setInterpolator(Motion.SPRING)
+                            .withEndAction(new Runnable() {
+                                public void run() {
+                                    view.animate().scaleX(1f).scaleY(1f)
+                                            .setDuration(150)
+                                            .setInterpolator(Motion.SPRING).start();
+                                }
+                            }).start();
                 }
                 return false;
+            }
+        });
+        v.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            public void onViewAttachedToWindow(View view) {}
+            public void onViewDetachedFromWindow(View view) {
+                view.animate().cancel();
+                view.setScaleX(1f);
+                view.setScaleY(1f);
+                view.setTranslationY(0f);
+            }
+        });
+    }
+
+    /** 卡片专用按压：只做一次下压缩放，松开平滑回到 1，不做放大回弹。 */
+    public static void attachPlain(final View v) {
+        if (v == null) return;
+        v.setOnTouchListener(new View.OnTouchListener() {
+            public boolean onTouch(final View view, MotionEvent e) {
+                if (!view.isEnabled() || Motion.reduced(view.getContext())) return false;
+                int a = e.getActionMasked();
+                if (a == MotionEvent.ACTION_DOWN) {
+                    view.animate().cancel();
+                    view.animate().scaleX(Motion.CARD_PRESS_SCALE)
+                            .scaleY(Motion.CARD_PRESS_SCALE)
+                            .setDuration(140)
+                            .setInterpolator(Motion.STANDARD).start();
+                } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+                    view.animate().cancel();
+                    view.animate().scaleX(1f).scaleY(1f)
+                            .setDuration(160)
+                            .setInterpolator(Motion.STANDARD).start();
+                }
+                return false;
+            }
+        });
+        v.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            public void onViewAttachedToWindow(View view) {}
+            public void onViewDetachedFromWindow(View view) {
+                view.animate().cancel();
+                view.setScaleX(1f);
+                view.setScaleY(1f);
             }
         });
     }

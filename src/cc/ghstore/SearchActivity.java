@@ -54,7 +54,7 @@ public class SearchActivity extends Activity {
     TextView searchBtn;
     DownloadManager dm;
     final Handler ui = new Handler(Looper.getMainLooper());
-    final ExecutorService pool = Executors.newFixedThreadPool(3);
+    final ExecutorService pool = Executors.newFixedThreadPool(6);
     final Map<Long, RepoCard> active = new HashMap<Long, RepoCard>();
     final Map<Long, String> activeAsset = new HashMap<Long, String>();
     final Map<Long, Integer> activeTry = new HashMap<Long, Integer>();
@@ -174,6 +174,7 @@ public class SearchActivity extends Activity {
         search.setText(query);
         search.setPadding(dp(16), dp(10), dp(16), dp(10));
         search.setBackground(outline(LINE));
+        Motion.bindFocus(search);
         search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
         search.setInputType(InputType.TYPE_CLASS_TEXT);
         search.setOnEditorActionListener(new TextView.OnEditorActionListener() {
@@ -271,6 +272,7 @@ public class SearchActivity extends Activity {
         buildSortPanel();
 
         scroll = new PullScrollView(this);
+        scroll.setTipVisible(false);
         scroll.setOnRefreshListener(new PullScrollView.OnRefresh() {
             public void onRefresh() {
                 resetList();
@@ -372,7 +374,8 @@ public class SearchActivity extends Activity {
             filterPanel.getLayoutParams().height = 0;
             filterPanel.requestLayout();
             ValueAnimator va = ValueAnimator.ofInt(0, target);
-            va.setDuration(220);
+            va.setDuration(Motion.PANEL_MS);
+            va.setInterpolator(Motion.STANDARD);
             va.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
                 public void onAnimationUpdate(ValueAnimator a) {
                     filterPanel.getLayoutParams().height = (Integer) a.getAnimatedValue();
@@ -391,7 +394,8 @@ public class SearchActivity extends Activity {
             filterOpen = false;
             final int start = filterPanel.getHeight();
             ValueAnimator va = ValueAnimator.ofInt(start, 0);
-            va.setDuration(180);
+            va.setDuration(240);
+            va.setInterpolator(Motion.EXIT);
             va.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
                 public void onAnimationUpdate(ValueAnimator a) {
                     filterPanel.getLayoutParams().height = (Integer) a.getAnimatedValue();
@@ -457,7 +461,8 @@ public class SearchActivity extends Activity {
             sortPanel.getLayoutParams().height = 0;
             sortPanel.requestLayout();
             ValueAnimator va = ValueAnimator.ofInt(0, target);
-            va.setDuration(220);
+            va.setDuration(Motion.PANEL_MS);
+            va.setInterpolator(Motion.STANDARD);
             va.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
                 public void onAnimationUpdate(ValueAnimator a) {
                     sortPanel.getLayoutParams().height = (Integer) a.getAnimatedValue();
@@ -476,7 +481,8 @@ public class SearchActivity extends Activity {
             sortOpen = false;
             final int start = sortPanel.getHeight();
             ValueAnimator va = ValueAnimator.ofInt(start, 0);
-            va.setDuration(180);
+            va.setDuration(240);
+            va.setInterpolator(Motion.EXIT);
             va.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
                 public void onAnimationUpdate(ValueAnimator a) {
                     sortPanel.getLayoutParams().height = (Integer) a.getAnimatedValue();
@@ -975,7 +981,7 @@ public class SearchActivity extends Activity {
                         c.extActive = false;
                     }
                 }
-                ui.postDelayed(this, 900);
+                ui.postDelayed(this, DlProgress.POLL_MS);
             }
         });
     }
@@ -1117,6 +1123,7 @@ public class SearchActivity extends Activity {
                 openDetail(c.full);
             }
         });
+        PressFx.attachPlain(c.box);
         PressFx.attach(c.dlBtn);
 
         c.wrap = new LinearLayout(this);
@@ -1374,7 +1381,7 @@ public class SearchActivity extends Activity {
                 if (active.isEmpty()) {
                     ticking = false;
                 } else {
-                    ui.postDelayed(this, 700);
+                    ui.postDelayed(this, DlProgress.POLL_MS);
                 }
             }
         });

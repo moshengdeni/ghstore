@@ -49,10 +49,11 @@ public class SettingsActivity extends Activity implements Dock.Host {
     String loginShown = "";
     static final String[] AI_MODELS = {
             "openai/gpt-4o-mini", "openai/gpt-4.1-mini",
-            "meta/Llama-3.3-70B-Instruct", "deepseek-chat", "deepseek-reasoner"
+            "meta/Llama-3.3-70B-Instruct", "deepseek-chat", "deepseek-reasoner", "custom"
     };
 
     String modelLabel(String m) {
+        if ("custom".equals(m)) return "自定义供应商（OpenAI 兼容）";
         return m + (m.startsWith("deepseek") ? "  DeepSeek" : "  GitHub Models");
     }
 
@@ -495,9 +496,13 @@ public class SettingsActivity extends Activity implements Dock.Host {
         LinearLayout aiToggle = toggleRow("开启 AI 翻译", aiOn, new Runnable() {
             public void run() {
                 boolean now = !Prefs.aiTranslate(SettingsActivity.this);
+                boolean customReady = "custom".equals(Prefs.aiModel(SettingsActivity.this))
+                        && !Prefs.customAiBase(SettingsActivity.this).isEmpty()
+                        && !Prefs.customAiModel(SettingsActivity.this).isEmpty()
+                        && Prefs.customAiKey(SettingsActivity.this).length() > 3;
                 if (now && Prefs.token(SettingsActivity.this).length() < 11
-                        && Prefs.deepseekKey(SettingsActivity.this).length() < 11) {
-                    toast("先填好 GitHub Token 或 DeepSeek API Key");
+                        && Prefs.deepseekKey(SettingsActivity.this).length() < 11 && !customReady) {
+                    toast("先填好 GitHub Token、DeepSeek Key 或自定义供应商配置");
                     return;
                 }
                 Prefs.setAiTranslate(SettingsActivity.this, now);
@@ -544,6 +549,69 @@ public class SettingsActivity extends Activity implements Dock.Host {
         dsRow.addView(dsSave);
         dsWrap.addView(dsRow);
 
+        // 自定义供应商：OpenAI 兼容接口（接口地址 + 模型名 + API Key）
+        final LinearLayout customWrap = new LinearLayout(this);
+        customWrap.setOrientation(LinearLayout.VERTICAL);
+        customWrap.setVisibility("custom".equals(curModel) ? View.VISIBLE : View.GONE);
+        customWrap.addView(tv("自定义供应商（OpenAI 兼容）", 12, SUB, false));
+        final EditText customBase = new EditText(this);
+        customBase.setHint("接口地址，如 https://api.example.com/v1");
+        customBase.setHintTextColor(DIM);
+        customBase.setTextColor(TXT);
+        customBase.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        customBase.setSingleLine(true);
+        customBase.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        customBase.setPadding(dp(12), dp(9), dp(12), dp(9));
+        customBase.setBackground(round(BG, LINE, 12));
+        customBase.setText(Prefs.customAiBase(this));
+        LinearLayout.LayoutParams cblp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        cblp.topMargin = dp(6);
+        customWrap.addView(customBase, cblp);
+        final EditText customModel = new EditText(this);
+        customModel.setHint("模型名称，如 Qwen/Qwen2.5-72B-Instruct");
+        customModel.setHintTextColor(DIM);
+        customModel.setTextColor(TXT);
+        customModel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        customModel.setSingleLine(true);
+        customModel.setPadding(dp(12), dp(9), dp(12), dp(9));
+        customModel.setBackground(round(BG, LINE, 12));
+        customModel.setText(Prefs.customAiModel(this));
+        LinearLayout.LayoutParams cmlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        cmlp.topMargin = dp(6);
+        customWrap.addView(customModel, cmlp);
+        final EditText customKey = new EditText(this);
+        customKey.setHint("API Key");
+        customKey.setHintTextColor(DIM);
+        customKey.setTextColor(TXT);
+        customKey.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        customKey.setSingleLine(true);
+        customKey.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        customKey.setPadding(dp(12), dp(9), dp(12), dp(9));
+        customKey.setBackground(round(BG, LINE, 12));
+        customKey.setText(Prefs.customAiKey(this));
+        LinearLayout.LayoutParams cklp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        cklp.topMargin = dp(6);
+        customWrap.addView(customKey, cklp);
+        TextView customSave = tv("保存供应商配置", 12, ONACC, true);
+        customSave.setPadding(dp(14), dp(7), dp(14), dp(7));
+        customSave.setBackground(round(ACC, 0, 12));
+        customSave.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                Prefs.setCustomAiBase(SettingsActivity.this, customBase.getText().toString());
+                Prefs.setCustomAiModel(SettingsActivity.this, customModel.getText().toString());
+                Prefs.setCustomAiKey(SettingsActivity.this, customKey.getText().toString());
+                toast("自定义供应商配置已保存");
+            }
+        });
+        LinearLayout customRow = new LinearLayout(this);
+        customRow.setOrientation(LinearLayout.HORIZONTAL);
+        customRow.setPadding(0, dp(6), 0, dp(2));
+        customRow.addView(customSave);
+        customWrap.addView(customRow);
+
         // 模型选择：折叠列表（和充值入口一样，默认收起）
         final int foldColor = Prefs.light(this) ? TXT : 0xFFFFFFFF;
         final TextView modelHeader = tv("模型：" + modelLabel(curModel) + "  " + (modelsOpen ? "▾" : "▸"), 12, foldColor, false);
@@ -568,6 +636,7 @@ public class SettingsActivity extends Activity implements Dock.Host {
                         }
                     }
                     dsWrap.setVisibility(m.startsWith("deepseek") ? View.VISIBLE : View.GONE);
+                    customWrap.setVisibility("custom".equals(m) ? View.VISIBLE : View.GONE);
                 }
             });
             modelList.addView(mrow);
@@ -610,6 +679,7 @@ public class SettingsActivity extends Activity implements Dock.Host {
         ai.addView(lk);
         ai.addView(links);
         ai.addView(dsWrap);
+        ai.addView(customWrap);
         ai.addView(note("实测约 1,350 tokens/项目 ≈ ¥0.0035（按 gpt-4o-mini / deepseek-chat 估算），AI 失败自动回退免费翻译。"));
 
         // ---------- 打赏 ----------
@@ -716,6 +786,12 @@ public class SettingsActivity extends Activity implements Dock.Host {
         });
         PressFx.attach(upRow);
         aboutCard.addView(upRow);
+        LinearLayout noticeRow = row("公告", "查看当前公告  ›");
+        noticeRow.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { RemoteNotice.openNow(SettingsActivity.this); }
+        });
+        PressFx.attach(noticeRow);
+        aboutCard.addView(noticeRow);
         LinearLayout repoRow = row("开源仓库", "moshengdeni/ghstore  ›");
         repoRow.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { openUrl("https://github.com/moshengdeni/ghstore"); }

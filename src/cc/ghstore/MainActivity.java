@@ -76,7 +76,7 @@ public class MainActivity extends Activity implements Dock.Host {
     DownloadManager dm;
 
     final Handler ui = new Handler(Looper.getMainLooper());
-    final ExecutorService pool = Executors.newFixedThreadPool(4);
+    final ExecutorService pool = Executors.newFixedThreadPool(8);
     final Map<Long, RepoCard> active = new HashMap<Long, RepoCard>();
     final Map<Long, String> activeAsset = new HashMap<Long, String>();
     final Map<Long, Integer> activeTry = new HashMap<Long, Integer>();
@@ -104,7 +104,8 @@ public class MainActivity extends Activity implements Dock.Host {
         int emptyPages;
         boolean loaded;
     }
-    final Map<Integer, TabState> tabStates = new HashMap<Integer, TabState>();
+    static final Map<Integer, TabState> SHARED_TAB_STATES = new HashMap<Integer, TabState>();
+    final Map<Integer, TabState> tabStates = SHARED_TAB_STATES;
     boolean pullRefreshing = false;
     int pendingFootState = -1;
     String pendingFootMsg = "";
@@ -215,19 +216,23 @@ public class MainActivity extends Activity implements Dock.Host {
             wrap.setAlpha(0f);
             wrap.animate().translationX(0f).alpha(1f)
                     .setStartDelay(delay).setDuration(300)
-                    .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+                    .setInterpolator(Motion.STANDARD).start();
+            return;
+        }
+        if (Motion.reduced(this)) {
+            wrap.setTranslationY(0f);
+            wrap.setScaleX(1f);
+            wrap.setScaleY(1f);
+            wrap.setAlpha(1f);
             return;
         }
         float f = cardFactor(idx);
-        if (f <= 0.02f) {
-            wrap.setTranslationY(0);
-            wrap.setScaleX(1f);
-            wrap.setScaleY(1f);
-            return;
-        }
-        long delay = Math.min(idx, 10) * 80L;
-        Springs.y(wrap, dp(34) * f, 0, delay, 260f, 22f, null);
-        Springs.scale(wrap, 1f - 0.06f * f, 1f, delay, 240f, 22f, null);
+        if (f <= 0.02f) return;
+        long delay = Math.min(idx, 5) * Motion.STAGGER_MS;
+        wrap.animate().cancel();
+        wrap.animate().translationY(0f).scaleX(1f).scaleY(1f)
+                .setStartDelay(delay).setDuration(Motion.CARD_MS)
+                .setInterpolator(Motion.SPRING).start();
     }
 
     void ensureUiReady() {
@@ -325,6 +330,7 @@ public class MainActivity extends Activity implements Dock.Host {
         search.setSingleLine(true);
         search.setPadding(dp(16), dp(10), dp(16), dp(10));
         search.setBackground(outline(LINE));
+        Motion.bindFocus(search);
         search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
         search.setInputType(InputType.TYPE_CLASS_TEXT);
         search.setOnEditorActionListener(new TextView.OnEditorActionListener() {
@@ -437,6 +443,7 @@ public class MainActivity extends Activity implements Dock.Host {
 
         // ---- 列表 ----
         scroll = new PullScrollView(this);
+        scroll.setTipVisible(false);
         scroll.setOnRefreshListener(new PullScrollView.OnRefresh() {
             public void onRefresh() {
                 onPullRefresh();
@@ -642,7 +649,7 @@ public class MainActivity extends Activity implements Dock.Host {
                         c.extActive = false;
                     }
                 }
-                ui.postDelayed(this, 900);
+                ui.postDelayed(this, DlProgress.POLL_MS);
             }
         });
     }
@@ -689,7 +696,8 @@ public class MainActivity extends Activity implements Dock.Host {
             filterPanel.getLayoutParams().height = 0;
             filterPanel.requestLayout();
             ValueAnimator va = ValueAnimator.ofInt(0, target);
-            va.setDuration(220);
+            va.setDuration(Motion.PANEL_MS);
+            va.setInterpolator(Motion.STANDARD);
             va.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
                 public void onAnimationUpdate(ValueAnimator a) {
                     filterPanel.getLayoutParams().height = (Integer) a.getAnimatedValue();
@@ -708,7 +716,8 @@ public class MainActivity extends Activity implements Dock.Host {
             filterOpen = false;
             final int start = filterPanel.getHeight();
             ValueAnimator va = ValueAnimator.ofInt(start, 0);
-            va.setDuration(180);
+            va.setDuration(240);
+            va.setInterpolator(Motion.EXIT);
             va.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
                 public void onAnimationUpdate(ValueAnimator a) {
                     filterPanel.getLayoutParams().height = (Integer) a.getAnimatedValue();
@@ -865,13 +874,9 @@ public class MainActivity extends Activity implements Dock.Host {
         chip.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 if (tab == t || t == TAB_SEARCH) return;
-                if (Dock.isEmbedded(MainActivity.this) && (t == TAB_REC || t == TAB_RANK)) {
-                    DockHostActivity host = DockHostActivity.hostFor(MainActivity.this);
-                    if (host != null) {
-                        host.switchTo(t == TAB_RANK ? DockHostActivity.PAGE_RANK : Dock.HOME, true);
-                        return;
-                    }
-                }
+                // 顶部菜单固定在当前页面，只切换下方内容；目标标签重新加载自己的列表
+                stopListScroll();
+                saveTabState(tab);
                 showTab(t);
             }
         });
@@ -882,6 +887,17 @@ public class MainActivity extends Activity implements Dock.Host {
     }
 
     // -------------------------------------------------------------- 分页
+
+    /** 切换推荐/星榜前停止列表惯性滚动，避免旧页面的滑动惯性带到新标签。 */
+    void stopListScroll() {
+        if (scroll == null) return;
+        ScrollStop.abort(scroll);
+        scroll.scrollTo(0, 0);
+        if (listBox != null) {
+            listBox.animate().cancel();
+            listBox.setTranslationX(0f);
+        }
+    }
 
     void resetList() {
         listGen++;
@@ -894,6 +910,10 @@ public class MainActivity extends Activity implements Dock.Host {
         cardAnim = 0;
         orderIdx.clear();
         pendingFootState = -1;
+        if (listBox != null) {
+            listBox.animate().cancel();
+            listBox.setTranslationX(0f);
+        }
         listBox.removeAllViews();
         foot = new LinearLayout(this);
         foot.setOrientation(LinearLayout.HORIZONTAL);
@@ -967,6 +987,7 @@ public class MainActivity extends Activity implements Dock.Host {
     void showTab(int t) {
         if (t == TAB_SEARCH) return;
         final int oldTab = tab;
+        stopListScroll();
         // 两个标签作为两个独立页面：切换时保存各自的列表/分页/滚动位置
         if (t != oldTab && (oldTab == TAB_REC || oldTab == TAB_RANK)) {
             saveTabState(oldTab);
@@ -1028,13 +1049,20 @@ public class MainActivity extends Activity implements Dock.Host {
         if (oldTab != t) animateListSlide(t > oldTab);
     }
 
+    /** 从推荐/星榜切回来时，重新加载当前标签的模块列表（旧页面内容仍保存在各自页面中）。 */
+    void reloadCurrentTabForEntry() {
+        if (tab != TAB_REC && tab != TAB_RANK) return;
+        tabStates.remove(tab);
+        showTab(tab);
+    }
+
     void animateListSlide(boolean forward) {
         if (listBox == null) return;
         float w = getResources().getDisplayMetrics().widthPixels;
         listBox.animate().cancel();
         listBox.setTranslationX(forward ? w : -w);
-        listBox.animate().translationX(0f).setDuration(240)
-                .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+        listBox.animate().translationX(0f).setDuration(Motion.PANEL_MS)
+                .setInterpolator(Motion.STANDARD).start();
     }
 
     Gh.Repo mkRepo(String full, String desc, long stars) {
@@ -1331,6 +1359,7 @@ public class MainActivity extends Activity implements Dock.Host {
                 openDetail(c.full);
             }
         });
+        PressFx.attachPlain(c.box);
         c.wrap = new LinearLayout(this);
         c.wrap.setOrientation(LinearLayout.VERTICAL);
         c.wrap.addView(c.box, new LinearLayout.LayoutParams(
@@ -1589,10 +1618,9 @@ public class MainActivity extends Activity implements Dock.Host {
                                 if (!apkFile) {
                                     c.dlBtn.setText("下载中");
                                 } else {
-                                    long useTotal = total > 0 ? total
-                                            : (c.curAsset != null ? c.curAsset.size : 0);
-                                    c.dlBtn.setText(useTotal > 0
-                                            ? Math.min(99, done * 100 / useTotal) + "%" : "下载中");
+                                    long fallback = Prefs.dlSize(MainActivity.this, id);
+                                    int pct = DlProgress.percent(done, total, fallback);
+                                    c.dlBtn.setText(pct + "%");
                                 }
                             }
                         }
@@ -1620,7 +1648,7 @@ public class MainActivity extends Activity implements Dock.Host {
                 if (active.isEmpty()) {
                     ticking = false;
                 } else {
-                    ui.postDelayed(this, 700);
+                    ui.postDelayed(this, DlProgress.POLL_MS);
                 }
             }
         });

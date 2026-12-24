@@ -812,6 +812,12 @@ public class Gh {
         return search(c, kw, page, perPage, "", "desc", "", 0, 0);
     }
 
+    /** 强制走网络搜索，不使用本地磁盘缓存（用于下拉刷新）。 */
+    public static List<Repo> searchFresh(Context c, String kw, int page, int perPage) throws Exception {
+        List<Repo> list = queryFull(c, kw, page, perPage, "", "desc", "", 0, 0, false, true);
+        return new ArrayList<Repo>(list);
+    }
+
     /** sort: ""（最佳匹配）/stars/forks/updated；order: asc/desc；lang 为空不过滤。 */
     public static List<Repo> search(Context c, String kw, int page, int perPage, String sort,
                                     String order, String lang, int minStars, int days) throws Exception {
@@ -881,6 +887,12 @@ public class Gh {
 
     static List<Repo> queryFull(Context c, String kw, int page, int perPage, String sort,
                                 String order, String lang, int minStars, int days, boolean cacheOnly) throws Exception {
+        return queryFull(c, kw, page, perPage, sort, order, lang, minStars, days, cacheOnly, false);
+    }
+
+    static List<Repo> queryFull(Context c, String kw, int page, int perPage, String sort,
+                                String order, String lang, int minStars, int days,
+                                boolean cacheOnly, boolean fresh) throws Exception {
         String k = kw == null ? "" : kw.trim();
         StringBuilder q = new StringBuilder(k);
         // 与 Komi Store 一致：只搜名称和简介，排除归档，允许 fork
@@ -904,7 +916,7 @@ public class Gh {
             path += "&sort=" + sort + "&order=" + ("asc".equals(order) ? "asc" : "desc");
         }
         String key = "search:" + path;
-        String body = DiskCache.get(c, key);
+        String body = fresh ? null : DiskCache.get(c, key);
         if (body == null) {
             if (cacheOnly) return new ArrayList<Repo>();
             body = Net.api(path);

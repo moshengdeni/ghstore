@@ -11,6 +11,16 @@ import java.util.Map;
 
 /** 从系统 DownloadManager 查询各项目当前的下载进度（跨页面共享）。 */
 public class DlProgress {
+    /** 项目卡片、详情页和模块页共用同一刷新间隔，避免同一任务显示不同步。 */
+    public static final long POLL_MS = 600L;
+
+    public static int percent(long done, long total, long fallbackTotal) {
+        long t = total > 0 ? total : fallbackTotal;
+        if (t <= 0) return 0;
+        int p = (int) (done * 100 / t);
+        if (p < 0) p = 0;
+        return Math.min(99, p);
+    }
 
     public static class Row {
         public long id;
@@ -26,7 +36,7 @@ public class DlProgress {
         }
 
         public int pct() {
-            return total > 0 ? (int) (done * 100 / total) : 0;
+            return percent(done, total, 0);
         }
     }
 

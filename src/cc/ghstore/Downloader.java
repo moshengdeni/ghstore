@@ -115,6 +115,9 @@ public class Downloader {
                 try {
                     if (manual >= 0 && manual < Net.DL_NAMES.length) {
                         ch = manual;
+                    } else if (a.url != null && a.url.startsWith("https://raw.githubusercontent.com/")) {
+                        // raw APK 走代理容易拿到错误页，自动模式直连
+                        ch = 0;
                     } else {
                         ch = Net.fastestChannel(a.url);
                     }
@@ -319,6 +322,7 @@ public class Downloader {
         dlg.setCanceledOnTouchOutside(true);
         ref[0] = dlg;
         dlg.show();
+        Motion.dialogIn(dlg, panel);
         Window w = dlg.getWindow();
         if (w != null) {
             w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));

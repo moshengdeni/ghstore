@@ -111,6 +111,39 @@ public class Prefs {
         sp(c).edit().putInt("seen_update_version", v).apply();
     }
 
+    public static String noticeSeen(Context c) {
+        return sp(c).getString("notice_seen", "");
+    }
+
+    public static long rootDlId(Context c, String key) {
+        return sp(c).getLong("rdlid_" + Integer.toHexString(key == null ? 0 : key.hashCode()), -1L);
+    }
+
+    public static String rootDlFile(Context c, String key) {
+        return sp(c).getString("rdlfile_" + Integer.toHexString(key == null ? 0 : key.hashCode()), "");
+    }
+
+    public static void putRootDl(Context c, String key, long id, String file) {
+        sp(c).edit().putLong("rdlid_" + Integer.toHexString(key.hashCode()), id)
+                .putString("rdlfile_" + Integer.toHexString(key.hashCode()), file == null ? "" : file).apply();
+    }
+
+    public static void clearRootDl(Context c, String key) {
+        sp(c).edit().remove("rdlid_" + Integer.toHexString(key == null ? 0 : key.hashCode())).apply();
+    }
+
+    public static String rootFavJson(Context c) {
+        return sp(c).getString("root_favs", "[]");
+    }
+
+    public static void setRootFavJson(Context c, String v) {
+        sp(c).edit().putString("root_favs", v == null ? "[]" : v).apply();
+    }
+
+    public static void setNoticeSeen(Context c, String v) {
+        sp(c).edit().putString("notice_seen", v == null ? "" : v).apply();
+    }
+
     public static String safetyGet(Context c, String key) {
         return sp(c).getString("sf_" + Integer.toHexString(key.hashCode()), "");
     }
@@ -234,6 +267,36 @@ public class Prefs {
 
     public static void setDeepseekKey(Context c, String v) {
         sp(c).edit().putString("deepseek_key", SecureStore.encrypt(c, v == null ? "" : v.trim())).apply();
+    }
+
+    public static String customAiBase(Context c) {
+        return sp(c).getString("custom_ai_base", "");
+    }
+
+    public static void setCustomAiBase(Context c, String v) {
+        sp(c).edit().putString("custom_ai_base", v == null ? "" : v.trim()).apply();
+    }
+
+    public static String customAiModel(Context c) {
+        return sp(c).getString("custom_ai_model", "");
+    }
+
+    public static void setCustomAiModel(Context c, String v) {
+        sp(c).edit().putString("custom_ai_model", v == null ? "" : v.trim()).apply();
+    }
+
+    public static String customAiKey(Context c) {
+        String raw = sp(c).getString("custom_ai_key", "");
+        String v = SecureStore.decrypt(c, raw);
+        if (!raw.isEmpty() && !raw.startsWith(SecureStore.PREFIX) && !v.isEmpty()) {
+            sp(c).edit().putString("custom_ai_key", SecureStore.encrypt(c, v)).apply();
+        }
+        return v;
+    }
+
+    public static void setCustomAiKey(Context c, String v) {
+        sp(c).edit().putString("custom_ai_key",
+                SecureStore.encrypt(c, v == null ? "" : v.trim())).apply();
     }
 
     public static String aiModel(Context c) {
@@ -396,9 +459,18 @@ public class Prefs {
     }
 
     // ---- 搜索记录 ----
+    static String histKey(String scope) {
+        return (scope == null || scope.isEmpty() || "home".equals(scope))
+                ? "search_hist" : "search_hist_" + scope;
+    }
+
     public static java.util.List<String> searchHistory(Context c) {
+        return searchHistory(c, "home");
+    }
+
+    public static java.util.List<String> searchHistory(Context c, String scope) {
         java.util.List<String> out = new java.util.ArrayList<String>();
-        String s = sp(c).getString("search_hist", "");
+        String s = sp(c).getString(histKey(scope), "");
         if (s.isEmpty()) return out;
         for (String line : s.split("\n")) {
             if (!line.trim().isEmpty()) out.add(line.trim());
@@ -407,9 +479,13 @@ public class Prefs {
     }
 
     public static void addSearchHistory(Context c, String q) {
+        addSearchHistory(c, "home", q);
+    }
+
+    public static void addSearchHistory(Context c, String scope, String q) {
         q = q == null ? "" : q.trim();
         if (q.isEmpty()) return;
-        java.util.List<String> list = searchHistory(c);
+        java.util.List<String> list = searchHistory(c, scope);
         list.remove(q);
         list.add(0, q);
         while (list.size() > 12) list.remove(list.size() - 1);
@@ -418,22 +494,30 @@ public class Prefs {
             if (sb.length() > 0) sb.append('\n');
             sb.append(s);
         }
-        sp(c).edit().putString("search_hist", sb.toString()).apply();
+        sp(c).edit().putString(histKey(scope), sb.toString()).apply();
     }
 
     public static void removeSearchHistory(Context c, String q) {
-        java.util.List<String> list = searchHistory(c);
+        removeSearchHistory(c, "home", q);
+    }
+
+    public static void removeSearchHistory(Context c, String scope, String q) {
+        java.util.List<String> list = searchHistory(c, scope);
         list.remove(q == null ? "" : q.trim());
         StringBuilder sb = new StringBuilder();
         for (String s : list) {
             if (sb.length() > 0) sb.append('\n');
             sb.append(s);
         }
-        sp(c).edit().putString("search_hist", sb.toString()).apply();
+        sp(c).edit().putString(histKey(scope), sb.toString()).apply();
     }
 
     public static void clearSearchHistory(Context c) {
-        sp(c).edit().remove("search_hist").apply();
+        clearSearchHistory(c, "home");
+    }
+
+    public static void clearSearchHistory(Context c, String scope) {
+        sp(c).edit().remove(histKey(scope)).apply();
     }
 
     // ---- 星榜：一天一次 ----

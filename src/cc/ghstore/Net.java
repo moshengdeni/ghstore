@@ -71,6 +71,46 @@ public class Net {
         return request(url, "GET", null, token);
     }
 
+    /** 访问非 GitHub 的公开接口时不携带用户 Token。 */
+    public static String publicGet(String url) throws IOException {
+        return request(url, "GET", null, null);
+    }
+
+    /** 多镜像同时下载，谁先返回用谁；适合索引这类可以重复请求的大 JSON。 */
+    public static String raceGet(final String[] urls, long timeoutMs) throws IOException {
+        if (urls == null || urls.length == 0) throw new IOException("没有可用地址");
+        java.util.concurrent.ExecutorService ex = java.util.concurrent.Executors.newCachedThreadPool();
+        java.util.concurrent.ExecutorCompletionService<String> ecs =
+                new java.util.concurrent.ExecutorCompletionService<String>(ex);
+        for (final String u : urls) {
+            ecs.submit(new java.util.concurrent.Callable<String>() {
+                public String call() throws Exception {
+                    try {
+                        return request(u, "GET", null, null, 4000, 30000);
+                    } catch (Exception e) {
+                        return "";
+                    }
+                }
+            });
+        }
+        IOException last = null;
+        long end = System.currentTimeMillis() + timeoutMs;
+        for (int i = 0; i < urls.length; i++) {
+            long remain = end - System.currentTimeMillis();
+            if (remain <= 0) break;
+            try {
+                java.util.concurrent.Future<String> f = ecs.poll(remain,
+                        java.util.concurrent.TimeUnit.MILLISECONDS);
+                if (f == null) break;
+                String body = f.get();
+                if (body != null && !body.trim().isEmpty()) return body;
+            } catch (Exception e) {
+                if (e.getCause() instanceof IOException) last = (IOException) e.getCause();
+            }
+        }
+        throw last != null ? last : new IOException("加载超时");
+    }
+
     public static String post(String url, String body, String tok) throws IOException {
         return request(url, "POST", body, tok);
     }
@@ -84,11 +124,16 @@ public class Net {
     }
 
     static String request(String url, String method, String body, String auth) throws IOException {
+        return request(url, method, body, auth, 7000, 14000);
+    }
+
+    static String request(String url, String method, String body, String auth,
+                          int connectMs, int readMs) throws IOException {
         HttpURLConnection c = null;
         try {
             c = (HttpURLConnection) new URL(url).openConnection();
-            c.setConnectTimeout(7000);
-            c.setReadTimeout(14000);
+            c.setConnectTimeout(connectMs);
+            c.setReadTimeout(readMs);
             c.setInstanceFollowRedirects(true);
             c.setRequestProperty("User-Agent", ua);
             c.setRequestProperty("Accept", "application/vnd.github+json");

@@ -29,8 +29,32 @@ public class Trans {
     public static boolean aiOn(Context c) {
         if (!Prefs.aiTranslate(c)) return false;
         String m = Prefs.aiModel(c);
+        if ("custom".equals(m)) {
+            return !Prefs.customAiBase(c).isEmpty()
+                    && !Prefs.customAiModel(c).isEmpty()
+                    && Prefs.customAiKey(c).length() > 3;
+        }
         if (m.startsWith("deepseek")) return Prefs.deepseekKey(c).length() > 10;
         return Prefs.token(c).length() > 10;
+    }
+
+    public static String customChatUrl(String base) {
+        String u = base == null ? "" : base.trim();
+        while (u.endsWith("/")) u = u.substring(0, u.length() - 1);
+        if (u.contains("/chat/completions")) return u;
+        return u + "/chat/completions";
+    }
+
+    public static String endpoint(Context c, String model) {
+        if ("custom".equals(model)) return customChatUrl(Prefs.customAiBase(c));
+        return model.startsWith("deepseek")
+                ? "https://api.deepseek.com/chat/completions"
+                : "https://models.github.ai/inference/chat/completions";
+    }
+
+    public static String apiKey(Context c, String model) {
+        if ("custom".equals(model)) return Prefs.customAiKey(c);
+        return model.startsWith("deepseek") ? Prefs.deepseekKey(c) : Prefs.token(c);
     }
 
     /** 粗略 token 估算：英文约 4 字符 1 token。 */
@@ -45,7 +69,9 @@ public class Trans {
      */
     public static String aiTranslate(Context c, String text) throws Exception {
         String model = Prefs.aiModel(c);
+        boolean custom = "custom".equals(model);
         boolean ds = model.startsWith("deepseek");
+        String realModel = custom ? Prefs.customAiModel(c) : model;
         String in = text.length() > 12000 ? text.substring(0, 12000) : text;
         org.json.JSONObject body = new org.json.JSONObject();
         body.put("model", model);
@@ -61,9 +87,8 @@ public class Trans {
         body.put("messages", msgs);
         body.put("temperature", 0.2);
         body.put("max_tokens", 8000);
-        String url = ds ? "https://api.deepseek.com/chat/completions"
-                : "https://models.github.ai/inference/chat/completions";
-        String key = ds ? Prefs.deepseekKey(c) : Prefs.token(c);
+        String url = endpoint(c, model);
+        String key = apiKey(c, model);
         String resp = Net.post(url, body.toString(), key);
         org.json.JSONObject o = new org.json.JSONObject(resp);
         String out = o.optJSONArray("choices").getJSONObject(0).optJSONObject("message").optString("content", "");

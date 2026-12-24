@@ -20,10 +20,15 @@ public class ApkProvider extends ContentProvider {
     private File fileFor(Uri uri) throws FileNotFoundException {
         String name = uri.getLastPathSegment();
         if (name == null || name.contains("/") || name.contains("..")) throw new FileNotFoundException("bad name");
-        File dir = new File(getContext().getExternalFilesDir(null), "apk");
-        File f = new File(dir, name);
-        if (!f.isFile()) throw new FileNotFoundException(name);
-        return f;
+        // 项目 APK 在 files/apk；Root 模块 APK 在 files/root_modules
+        File f = new File(new File(getContext().getExternalFilesDir(null), "apk"), name);
+        if (f.isFile()) return f;
+        File rd = getContext().getExternalFilesDir("root_modules");
+        f = new File(rd, name);
+        if (f.isFile()) return f;
+        f = new File(new File(getContext().getExternalFilesDir(null), "root_modules"), name);
+        if (f.isFile()) return f;
+        throw new FileNotFoundException(name);
     }
 
     @Override

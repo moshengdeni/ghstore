@@ -11,11 +11,11 @@ import java.util.concurrent.Executors;
 
 /**
  * 超级激进预取：把列表里的所有项目提前抓详情和版本列表写进缓存。
- * 独立 8 线程池，页面打开直接读缓存，不等网络。
+ * 独立 12 线程池，页面打开直接读缓存，不等网络。
  */
 public class CacheWarmer {
 
-    static final ExecutorService ex = Executors.newFixedThreadPool(8);
+    static final ExecutorService ex = Executors.newFixedThreadPool(12);
     static final Set<String> queued = Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
     static final Set<String> cachedRels = Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
 

@@ -118,6 +118,11 @@ public class PullScrollView extends ScrollView {
         listener = l;
     }
 
+    /** 隐藏刷新提示文字，保留箭头和转圈动画。 */
+    public void setTipVisible(boolean visible) {
+        if (tip != null) tip.setVisibility(visible ? View.VISIBLE : View.GONE);
+    }
+
     /** 至少显示 1 秒刷新动画，再收起。 */
     public void finishRefresh() {
         if (!refreshing) return;

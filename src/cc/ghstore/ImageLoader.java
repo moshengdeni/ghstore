@@ -26,8 +26,10 @@ public class ImageLoader {
             return b.getByteCount();
         }
     };
-    static final ExecutorService ICON_POOL = Executors.newFixedThreadPool(4);
-    static final ExecutorService IMAGE_POOL = Executors.newFixedThreadPool(4);
+    // 图标并发下载：首页/搜索页一屏会同时出现多个小图标
+    static final ExecutorService ICON_POOL = Executors.newFixedThreadPool(10);
+    static final ExecutorService IMAGE_POOL = Executors.newFixedThreadPool(6);
+    static final ExecutorService RACE_POOL = Executors.newCachedThreadPool();
     static final Handler UI = new Handler(Looper.getMainLooper());
 
     public static void load(final ImageView iv, final String url, final int reqW, final int reqH) {
@@ -98,9 +100,30 @@ public class ImageLoader {
 
     public static Bitmap fetch(String url, int reqW, int reqH) {
         if (url == null || url.isEmpty()) return null;
-        for (String u : candidates(url)) {
-            Bitmap bm = fetchOne(u, reqW, reqH);
-            if (bm != null) return bm;
+        java.util.List<String> all = candidates(url);
+        if (all.isEmpty()) return null;
+        final java.util.List<String> cands = all.size() > 2 ? all.subList(0, 2) : all;
+        if (cands.size() == 1) return fetchOne(cands.get(0), reqW, reqH);
+        // 多个 CDN/镜像同时请求，谁先成功用谁，避免顺序等待
+        java.util.concurrent.ExecutorCompletionService<Bitmap> ecs =
+                new java.util.concurrent.ExecutorCompletionService<Bitmap>(RACE_POOL);
+        for (final String u : cands) {
+            ecs.submit(new java.util.concurrent.Callable<Bitmap>() {
+                public Bitmap call() { return fetchOne(u, reqW, reqH); }
+            });
+        }
+        long end = System.currentTimeMillis() + 9000;
+        for (int i = 0; i < cands.size(); i++) {
+            long remain = end - System.currentTimeMillis();
+            if (remain <= 0) return null;
+            try {
+                java.util.concurrent.Future<Bitmap> f = ecs.poll(remain,
+                        java.util.concurrent.TimeUnit.MILLISECONDS);
+                if (f == null) return null;
+                Bitmap bm = f.get();
+                if (bm != null) return bm;
+            } catch (Exception ignore) {
+            }
         }
         return null;
     }
@@ -119,9 +142,9 @@ public class ImageLoader {
                             + "@" + parts[2] + "/" + parts[3];
                     if (!out.contains(jsd)) out.add(jsd);
                 }
+                if (!out.contains(u)) out.add(u);
                 String p = "https://gh-proxy.com/" + u;
                 if (!out.contains(p)) out.add(p);
-                if (!out.contains(u)) out.add(u);
                 return out;
             }
             if (u.contains("avatars.githubusercontent.com/")) {

@@ -15,7 +15,7 @@ import java.util.WeakHashMap;
 /** 悬浮底部 dock；单一宿主使用时只更新静态选中态，不做 dock 动画。 */
 public class Dock {
 
-    public static final int HOME = 0, DOWNLOAD = 1, FAVORITE = 2, SETTINGS = 3;
+    public static final int HOME = 0, ROOT = 1, DOWNLOAD = 2, FAVORITE = 3, SETTINGS = 4;
     static final WeakHashMap<Activity, DockBar> BARS = new WeakHashMap<Activity, DockBar>();
 
     public interface Host {
@@ -37,7 +37,7 @@ public class Dock {
 
     static class DockBar extends LinearLayout {
         Palette p;
-        final TextView[] items = new TextView[4];
+        final TextView[] items = new TextView[5];
         final OnSelect onSelect;
         int current;
 
@@ -50,8 +50,8 @@ public class Dock {
             setPadding(dp(act, 7), dp(act, 7), dp(act, 7), dp(act, 7));
             setBackground(Glass.dockBg(act));
             setElevation(dp(act, 3));
-            String[] labels = {"主页", "下载", "收藏", "我的"};
-            for (int i = 0; i < 4; i++) {
+            String[] labels = {"主页", "模块", "下载", "收藏", "我的"};
+            for (int i = 0; i < 5; i++) {
                 final int idx = i;
                 TextView item = new TextView(act);
                 item.setText(labels[i]);
@@ -75,7 +75,7 @@ public class Dock {
 
         void setSelectedNow(int selected) {
             current = selected;
-            for (int i = 0; i < 4; i++) {
+            for (int i = 0; i < 5; i++) {
                 boolean on = i == selected;
                 items[i].setTextColor(on ? p.onAccent : p.sub);
                 items[i].setTypeface(null, on ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
@@ -100,18 +100,26 @@ public class Dock {
 
     public static LinearLayout overlay(FrameLayout container, final Activity act,
                                        final int current, final OnSelect onSelect) {
-        DockBar bar = new DockBar(act, current, onSelect);
+        final DockBar bar = new DockBar(act, current, onSelect);
         synchronized (BARS) {
             BARS.put(act, bar);
         }
+        // 外层透明容器：本身拦截触摸，阻止 dock 周边透明区域穿透到底部卡片。
+        final LinearLayout wrap = new LinearLayout(act);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.setClickable(true);
+        wrap.setFocusable(false);
+        wrap.setPadding(dp(act, 12), dp(act, 14), dp(act, 12), dp(act, 10));
+        wrap.setOnTouchListener(new View.OnTouchListener() {
+            public boolean onTouch(View v, android.view.MotionEvent e) { return true; }
+        });
+        wrap.addView(bar, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT);
         blp.gravity = Gravity.BOTTOM;
-        blp.leftMargin = dp(act, 12);
-        blp.rightMargin = dp(act, 12);
-        blp.bottomMargin = dp(act, 10);
-        container.addView(bar, blp);
-        bar.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+        container.addView(wrap, blp);
+        wrap.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
             public WindowInsets onApplyWindowInsets(View v, WindowInsets ins) {
                 int left, right, bottom;
                 if (Build.VERSION.SDK_INT >= 30) {
@@ -125,16 +133,13 @@ public class Dock {
                     right = ins.getSystemWindowInsetRight();
                     bottom = ins.getSystemWindowInsetBottom();
                 }
-                FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) v.getLayoutParams();
-                lp.leftMargin = dp(act, 12) + left;
-                lp.rightMargin = dp(act, 12) + right;
-                lp.bottomMargin = dp(act, 10) + bottom;
-                v.setLayoutParams(lp);
+                wrap.setPadding(dp(act, 12) + left, dp(act, 14),
+                        dp(act, 12) + right, dp(act, 10) + bottom);
                 return ins;
             }
         });
-        bar.requestApplyInsets();
-        return bar;
+        wrap.requestApplyInsets();
+        return wrap;
     }
 
     /** 主题或强调色变化后刷新 dock 底色、文字和选中态。 */
@@ -168,6 +173,8 @@ public class Dock {
             intent = new Intent(act, FavoritesActivity.class);
         } else if (idx == SETTINGS) {
             intent = new Intent(act, SettingsActivity.class);
+        } else if (idx == ROOT) {
+            intent = new Intent(act, RootModuleActivity.class);
         } else {
             intent = new Intent(act, MainActivity.class);
         }

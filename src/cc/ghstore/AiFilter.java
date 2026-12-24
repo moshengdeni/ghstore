@@ -343,17 +343,18 @@ public class AiFilter {
     static String request(Context c, JSONArray msgs, int maxTokens) throws Exception {
         String model = Prefs.aiModel(c);
         boolean deepseek = model.startsWith("deepseek");
-        String key = deepseek ? Prefs.deepseekKey(c) : Prefs.token(c);
+        boolean custom = "custom".equals(model);
+        String key = Trans.apiKey(c, model);
         if (key == null || key.trim().isEmpty()) {
-            throw new Exception(deepseek ? "未配置 DeepSeek Key" : "请先在设置中登录 GitHub 或填写 Token");
+            throw new Exception(custom ? "自定义供应商未配置 API Key"
+                    : (deepseek ? "未配置 DeepSeek Key" : "请先在设置中登录 GitHub 或填写 Token"));
         }
         JSONObject body = new JSONObject();
-        body.put("model", model);
+        body.put("model", custom ? Prefs.customAiModel(c) : model);
         body.put("messages", msgs);
         body.put("temperature", 0.2);
         body.put("max_tokens", maxTokens);
-        String url = deepseek ? "https://api.deepseek.com/chat/completions"
-                : "https://models.github.ai/inference/chat/completions";
+        String url = Trans.endpoint(c, model);
         String resp = Net.post(url, body.toString(), key);
         JSONObject o = new JSONObject(resp);
         String out = o.optJSONArray("choices").getJSONObject(0)

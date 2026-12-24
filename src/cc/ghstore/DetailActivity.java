@@ -658,7 +658,7 @@ public class DetailActivity extends Activity {
             public void run() {
                 if (!dlPolling || repo == null) return;
                 if (startingDl) {
-                    dlUi.postDelayed(this, 800);
+                    dlUi.postDelayed(this, DlProgress.POLL_MS);
                     return;
                 }
                 if (DlProgress.isPreparing(repo)) {
@@ -668,7 +668,7 @@ public class DetailActivity extends Activity {
                         stateView.setTextColor(SUB);
                         stateView.setText("检测最快通道…");
                     }
-                    dlUi.postDelayed(this, 800);
+                    dlUi.postDelayed(this, DlProgress.POLL_MS);
                     return;
                 }
                 if (extPrep) {
@@ -683,7 +683,7 @@ public class DetailActivity extends Activity {
                     boolean apkFile = r.title != null
                             && r.title.toLowerCase(java.util.Locale.ROOT).endsWith(".apk");
                     int pct = r.pct();
-                    if (dlBtn != null) dlBtn.setText(apkFile ? "下载中 " + pct + "%" : "下载中");
+                    if (dlBtn != null) dlBtn.setText(apkFile ? pct + "%" : "下载中");
                     if (stateView != null) {
                         stateView.setTextColor(SUB);
                         stateView.setText(apkFile
@@ -719,7 +719,7 @@ public class DetailActivity extends Activity {
                         }
                     }
                 }
-                dlUi.postDelayed(this, 800);
+                dlUi.postDelayed(this, DlProgress.POLL_MS);
             }
         });
     }

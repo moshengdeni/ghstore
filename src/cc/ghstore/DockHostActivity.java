@@ -25,10 +25,10 @@ import java.util.HashMap;
 /** dock 四页位于同一个水平平面，视口水平平移显示对应页面；dock 是唯一常驻 UI。 */
 public class DockHostActivity extends ActivityGroup {
 
-    static final int PAGES = 5;
-    public static final int PAGE_RANK = 4;
+    static final int PAGES = 6;
+    public static final int PAGE_RANK = 5;
     static DockHostActivity activeHost;
-    static final long PAGE_MS = 260;
+    static final long PAGE_MS = Motion.PAGE_MS;
     final HashMap<Integer, View> pages = new HashMap<Integer, View>();
     FrameLayout viewport;
     FrameLayout hostInner;
@@ -36,6 +36,7 @@ public class DockHostActivity extends ActivityGroup {
     int current = -1;
     int restorePage = Dock.HOME;
     boolean hostResumed = false;
+    boolean noticeChecked = false;
     boolean themeDirty = false;
     boolean switching = false;
 
@@ -52,17 +53,6 @@ public class DockHostActivity extends ActivityGroup {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         activeHost = this;
-        int vc = versionCode();
-        if (vc > 0 && Prefs.seenUpdateVersion(this) != vc) {
-            Prefs.setSeenUpdateVersion(this, vc);
-            Intent ai = new Intent(this, UpdateAnnounceActivity.class);
-            ai.putExtra("intro", getIntent() != null
-                    && getIntent().getBooleanExtra("intro", false));
-            startActivity(ai);
-            overridePendingTransition(0, 0);
-            finish();
-            return;
-        }
         // 键盘不能压缩/平移宿主窗口，否则 dock 会被一起顶起
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
                 | WindowManager.LayoutParams.SOFT_INPUT_STATE_UNSPECIFIED);
@@ -84,6 +74,7 @@ public class DockHostActivity extends ActivityGroup {
             }
         });
         setContentView(shell);
+        RootModuleActivity.preloadAsync(this);
         // 输入法弹出时隐藏 dock，避免 dock 被顶到键盘上方跟着移动
         shell.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
             public WindowInsets onApplyWindowInsets(View v, WindowInsets ins) {
@@ -173,6 +164,7 @@ public class DockHostActivity extends ActivityGroup {
         if (idx == Dock.DOWNLOAD) return DownloadActivity.class;
         if (idx == Dock.FAVORITE) return FavoritesActivity.class;
         if (idx == Dock.SETTINGS) return SettingsActivity.class;
+        if (idx == Dock.ROOT) return RootModuleActivity.class;
         return MainActivity.class;
     }
 
@@ -180,6 +172,7 @@ public class DockHostActivity extends ActivityGroup {
         if (idx == Dock.DOWNLOAD) return "download";
         if (idx == Dock.FAVORITE) return "favorite";
         if (idx == Dock.SETTINGS) return "settings";
+        if (idx == Dock.ROOT) return "root";
         if (idx == PAGE_RANK) return "rank";
         return "home";
     }
@@ -218,7 +211,11 @@ public class DockHostActivity extends ActivityGroup {
             if (p == null) continue;
             p.animate().cancel();
             p.setTranslationX(0f);
+            p.setAlpha(1f);
+            p.setScaleX(1f);
+            p.setScaleY(1f);
             p.setVisibility(k == idx ? View.VISIBLE : View.GONE);
+            if (p.getLayerType() != View.LAYER_TYPE_NONE) p.setLayerType(View.LAYER_TYPE_NONE, null);
         }
         current = idx;
     }
@@ -228,8 +225,7 @@ public class DockHostActivity extends ActivityGroup {
         if (v == null) return;
         if (v instanceof ScrollView) {
             ScrollView sv = (ScrollView) v;
-            sv.smoothScrollTo(sv.getScrollX(), sv.getScrollY());
-            sv.stopNestedScroll();
+            ScrollStop.abort(sv);
         } else if (v instanceof HorizontalScrollView) {
             HorizontalScrollView hv = (HorizontalScrollView) v;
             hv.smoothScrollTo(hv.getScrollX(), hv.getScrollY());
@@ -243,10 +239,10 @@ public class DockHostActivity extends ActivityGroup {
 
     void switchTo(final int idx, boolean animate) {
         if (idx < 0 || idx >= PAGES || idx == current || switching) return;
-        for (Integer k : pages.keySet()) {
-            View p = k == null ? null : pages.get(k);
-            if (p != null) stopScrollEffects(p);
-        }
+        View currentView = pages.get(current);
+        if (currentView != null) stopScrollEffects(currentView);
+        View nextView = pages.get(idx);
+        if (nextView != null) stopScrollEffects(nextView);
         if (themeDirty && current >= 0) {
             java.util.ArrayList<Integer> keys = new java.util.ArrayList<Integer>(pages.keySet());
             for (Integer k : keys) {
@@ -257,13 +253,21 @@ public class DockHostActivity extends ActivityGroup {
         final int from = current;
         // dock 选中态在点击瞬间改变；dock 自身不做动画
         Dock.syncToCurrent(this, idx == PAGE_RANK ? Dock.HOME : idx);
+        boolean existed = pages.containsKey(idx);
         ensurePage(idx);
         if (!pages.containsKey(idx)) return;
-        if (from < 0 || !animate || viewport.getWidth() == 0 || !pages.containsKey(from)) {
+        if (from < 0 || !animate || viewport.getWidth() == 0 || !pages.containsKey(from)
+                || Motion.reduced(this)) {
             settle(idx);
             return;
         }
         resumePage(idx);
+        // 推荐 ↔ 星榜：旧页面保留当前已加载内容，新页面重新加载自己的模块
+        if (existed && ((from == Dock.HOME && idx == PAGE_RANK)
+                || (from == PAGE_RANK && idx == Dock.HOME))) {
+            android.app.Activity ta = getLocalActivityManager().getActivity(pageId(idx));
+            if (ta instanceof MainActivity) ((MainActivity) ta).reloadCurrentTabForEntry();
+        }
         final View target = pages.get(idx);
         final View old = pages.get(from);
         if (target == null || old == null) return;
@@ -283,20 +287,34 @@ public class DockHostActivity extends ActivityGroup {
         old.animate().cancel();
         old.setVisibility(View.VISIBLE);
         old.setTranslationX(0f);
+        old.setAlpha(1f);
+        old.setScaleX(1f);
+        old.setScaleY(1f);
+        old.setLayerType(View.LAYER_TYPE_HARDWARE, null);
         target.animate().cancel();
         target.setVisibility(View.VISIBLE);
         target.setTranslationX(dir * w);
+        target.setAlpha(0f);
+        target.setScaleX(0.97f);
+        target.setScaleY(0.97f);
+        target.setLayerType(View.LAYER_TYPE_HARDWARE, null);
         current = idx;
         viewport.post(new Runnable() {
             public void run() {
                 ValueAnimator va = ValueAnimator.ofFloat(0f, 1f);
                 va.setDuration(PAGE_MS);
-                va.setInterpolator(Nav.EASE);
+                va.setInterpolator(Motion.STANDARD);
                 va.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
                     public void onAnimationUpdate(ValueAnimator a) {
                         float f = (Float) a.getAnimatedValue();
                         old.setTranslationX(-dir * f * w);
                         target.setTranslationX(dir * (1f - f) * w);
+                        old.setAlpha(1f - 0.35f * f);
+                        old.setScaleX(1f - 0.02f * f);
+                        old.setScaleY(1f - 0.02f * f);
+                        target.setAlpha(f);
+                        target.setScaleX(0.97f + 0.03f * f);
+                        target.setScaleY(0.97f + 0.03f * f);
                     }
                 });
                 va.addListener(new AnimatorListenerAdapter() {
@@ -326,6 +344,10 @@ public class DockHostActivity extends ActivityGroup {
             switchTo(idx, false);
         }
         if (current >= 0) Dock.syncToCurrent(this, current == PAGE_RANK ? Dock.HOME : current);
+        if (!noticeChecked) {
+            noticeChecked = true;
+            RemoteNotice.checkAsync(this, 1400);
+        }
     }
 
     @Override

@@ -51,6 +51,14 @@ public class Glass {
         return flat(fill, stroke, radiusDp, d);
     }
 
+    /** 弹窗专用背景：毛玻璃下比普通卡片更厚实，保证文字可读。 */
+    public static Drawable popupBg(Context c) {
+        Palette p = Palette.of(c);
+        float d = c.getResources().getDisplayMetrics().density;
+        if (p.glass) return new FrostCard(Design.radius(22) * d, d, true, p.light, true, true);
+        return make(c, p.card, p.line, 22, true);
+    }
+
     /** 底部 dock 专用玻璃背景：比普通卡片更厚实，避免滚动内容透出导致文字看不清。 */
     public static Drawable dockBg(Context c) {
         Palette p = Palette.of(c);
@@ -399,7 +407,7 @@ public class Glass {
      */
     static class FrostCard extends Drawable {
         final float radius, density;
-        final boolean stroke, light, strong;
+        final boolean stroke, light, strong, popup;
         final RectF r = new RectF();
         final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
         final Paint sheen = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -413,11 +421,17 @@ public class Glass {
         }
 
         FrostCard(float radius, float density, boolean stroke, boolean light, boolean strong) {
+            this(radius, density, stroke, light, strong, false);
+        }
+
+        FrostCard(float radius, float density, boolean stroke, boolean light,
+                  boolean strong, boolean popup) {
             this.radius = radius;
             this.density = density;
             this.stroke = stroke;
             this.light = light;
             this.strong = strong;
+            this.popup = popup;
             edge.setStyle(Paint.Style.STROKE);
         }
 
@@ -425,7 +439,14 @@ public class Glass {
         protected void onBoundsChange(Rect b) {
             r.set(b);
             if (light) {
-                if (strong) {
+                if (popup) {
+                    // 弹窗：更少的透明度，接近不透明但仍带一层柔和玻璃质感
+                    fill.setShader(new LinearGradient(0, b.top, 0, b.bottom,
+                            0xF2FFFFFF, 0xE6FFFFFF, Shader.TileMode.CLAMP));
+                    sheen.setShader(new LinearGradient(b.left, b.top, b.right, b.top + b.height() * 0.55f,
+                            0x14FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
+                    edge.setColor(0x99FFFFFF);
+                } else if (strong) {
                     // dock：更高的不透明度，保证覆盖滚动内容时文字清楚
                     fill.setShader(new LinearGradient(0, b.top, 0, b.bottom,
                             0xD9FFFFFF, 0xBFFFFFFF, Shader.TileMode.CLAMP));
@@ -440,7 +461,13 @@ public class Glass {
                     edge.setColor(0x66FFFFFF);
                 }
             } else {
-                if (strong) {
+                if (popup) {
+                    fill.setShader(new LinearGradient(0, b.top, 0, b.bottom,
+                            0xE81B212B, 0xD9151A22, Shader.TileMode.CLAMP));
+                    sheen.setShader(new LinearGradient(b.left, b.top, b.right, b.top + b.height() * 0.55f,
+                            0x14FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
+                    edge.setColor(0x80FFFFFF);
+                } else if (strong) {
                     fill.setShader(new LinearGradient(0, b.top, 0, b.bottom,
                             0xB31B212B, 0x99151A22, Shader.TileMode.CLAMP));
                     sheen.setShader(new LinearGradient(b.left, b.top, b.right, b.top + b.height() * 0.55f,
@@ -459,7 +486,12 @@ public class Glass {
                     Math.max(1f, b.width() * 0.75f),
                     new int[]{light ? 0x14FFFFFF : 0x0FFFFFFF, 0x00000000},
                     new float[]{0f, 1f}, Shader.TileMode.CLAMP));
-            if (strong) {
+            if (popup) {
+                edge.setShader(new LinearGradient(b.left, b.top, b.right, b.bottom,
+                        light ? new int[]{0x99FFFFFF, 0x60FFFFFF, 0x30FFFFFF}
+                                : new int[]{0x80FFFFFF, 0x50FFFFFF, 0x28FFFFFF},
+                        null, Shader.TileMode.CLAMP));
+            } else if (strong) {
                 edge.setShader(new LinearGradient(b.left, b.top, b.right, b.bottom,
                         light ? new int[]{0x80FFFFFF, 0x40FFFFFF, 0x1AFFFFFF}
                                 : new int[]{0x66FFFFFF, 0x34FFFFFF, 0x18FFFFFF},
