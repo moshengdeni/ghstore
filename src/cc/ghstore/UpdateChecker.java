@@ -167,6 +167,7 @@ public class UpdateChecker {
                 String tag = null, body = null, url = null, err = null;
                 boolean force = false;
                 String forceMsg = "";
+                int latestVc = 0;
                 try {
                     // 强制更新由仓库里的 update-config.json 控制
                     JSONObject cfgFile = new JSONObject(Net.api(
@@ -178,6 +179,7 @@ public class UpdateChecker {
                     JSONObject cfg = new JSONObject(cfgText);
                     int curVc = versionCode(act);
                     int minVc = cfg.optInt("min_version_code", 0);
+                    latestVc = cfg.optInt("latest_version_code", 0);
                     if (cfg.optBoolean("enabled", false) && minVc > 0
                             && curVc > 0 && curVc < minVc) {
                         force = true;
@@ -211,6 +213,7 @@ public class UpdateChecker {
                 final String ftag = tag, fbody = body, furl = url, ferr = err;
                 final boolean fforce = force;
                 final String fmsg = forceMsg;
+                final int flatestVc = latestVc;
                 new Handler(Looper.getMainLooper()).post(new Runnable() {
                     public void run() {
                         try {
@@ -223,7 +226,9 @@ public class UpdateChecker {
                             }
                             String cur = versionName(holder);
                             String latest = norm(ftag);
-                            if (fforce || cmp(latest, cur) > 0) {
+                            int curVc = versionCode(holder);
+                            boolean blockedByTest = flatestVc > 0 && curVc >= flatestVc;
+                            if (fforce || (cmp(latest, cur) > 0 && !blockedByTest)) {
                                 showDialog(holder, ftag, fbody, furl, fforce, fmsg);
                             } else if (manual) {
                                 Toast.makeText(holder, "已是最新版本 v" + cur, Toast.LENGTH_SHORT).show();
