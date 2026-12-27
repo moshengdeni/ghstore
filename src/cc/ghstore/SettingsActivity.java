@@ -52,6 +52,7 @@ public class SettingsActivity extends Activity implements Dock.Host {
     boolean linksOpen = false;
     boolean modelsOpen = false;
     boolean bgOpen = false;
+    int shownMessageUnread = -1;
     boolean animateInstFold = false;
     String pendingBgKey = "";
     static final int REQ_BG_IMAGE = 7912;
@@ -241,6 +242,56 @@ public class SettingsActivity extends Activity implements Dock.Host {
             accBadge.setTextColor(((logged ? OK : ERR) & 0x00FFFFFF) | 0xB3000000);
         }
         accCard.addView(row("账号", logged ? "@" + Prefs.ghUser(this) + "  ›" : "登录 GitHub  ›"));
+
+        // ---------- 通知（独立卡片，仅红色气泡提醒） ----------
+        LinearLayout notifyCard = card();
+        int unread = Prefs.messageUnread(this);
+        shownMessageUnread = unread;
+        LinearLayout notifyRow = new LinearLayout(this);
+        notifyRow.setOrientation(LinearLayout.HORIZONTAL);
+        notifyRow.setGravity(Gravity.CENTER_VERTICAL);
+        notifyRow.setPadding(0, dp(4), 0, dp(4));
+        notifyRow.addView(tv("通知", 14, TXT, true), new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        if (unread > 0) {
+            TextView bubble = tv(unread > 99 ? "99+" : String.valueOf(unread), 10, 0xFFFFFFFF, true);
+            bubble.setGravity(Gravity.CENTER);
+            bubble.setMinWidth(dp(20));
+            bubble.setMinHeight(dp(20));
+            bubble.setPadding(dp(6), 0, dp(6), 0);
+            bubble.setBackground(Glass.make(this, 0xFFF85149, 0, 999, false));
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            blp.rightMargin = dp(6);
+            notifyRow.addView(bubble, blp);
+        }
+        notifyRow.addView(tv("›", 15, p.dim, false));
+        notifyCard.addView(notifyRow);
+        notifyCard.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                MessageNotifier.markAllReadAsync(SettingsActivity.this);
+                Class<?> target = (Backend.isAdmin(SettingsActivity.this) && Backend.canEnterAdmin(SettingsActivity.this))
+                        ? AdminRepliesActivity.class : MessagesActivity.class;
+                startActivity(new Intent(SettingsActivity.this, target));
+                overridePendingTransition(0, 0);
+            }
+        });
+        PressFx.attach(notifyCard);
+
+        // ---------- 管理员入口：仅管理员登录后显示 ----------
+        if (Backend.isAdmin(this) && Backend.canEnterAdmin(this)) {
+            LinearLayout adminCard = card();
+            header(adminCard, "管理后台", "");
+            LinearLayout adminEntry = row("进入后台", "›");
+            adminCard.addView(adminEntry);
+            adminCard.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    startActivity(new Intent(SettingsActivity.this, StatsActivity.class));
+                    overridePendingTransition(0, 0);
+                }
+            });
+            PressFx.attach(adminCard);
+        }
 
         // ---------- 已安装项目（独立卡片，仅手动选择；默认折叠识别结果） ----------
         LinearLayout installedCard = card();
@@ -1013,6 +1064,66 @@ public class SettingsActivity extends Activity implements Dock.Host {
             lp.topMargin = dp(6);
             panel.addView(row, lp);
         }
+        {
+            LinearLayout cardHead = new LinearLayout(this);
+            cardHead.setOrientation(LinearLayout.HORIZONTAL);
+            cardHead.setGravity(Gravity.CENTER_VERTICAL);
+            cardHead.setPadding(0, dp(12), 0, dp(2));
+            cardHead.addView(tv("卡片透明度", 12, SUB, false), new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            final TextView cardVal = tv(Prefs.cardTransparency(this) + "%", 12, ACC, true);
+            cardHead.addView(cardVal);
+            panel.addView(cardHead);
+            SeekBar cardSeek = new SeekBar(this);
+            cardSeek.setMax(100);
+            cardSeek.setProgress(Prefs.cardTransparency(this));
+            try { cardSeek.setProgressTintList(android.content.res.ColorStateList.valueOf(ACC)); } catch (Exception ignore) {}
+            cardSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                    cardVal.setText(progress + "%");
+                }
+                public void onStartTrackingTouch(SeekBar bar) {}
+                public void onStopTrackingTouch(SeekBar bar) {
+                    Prefs.setCardTransparency(SettingsActivity.this, bar.getProgress());
+                    Bg.invalidate();
+                    ThemeSync.refreshOthers(SettingsActivity.this);
+                    rebuildKeepScroll();
+                }
+            });
+            panel.addView(cardSeek, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+            TextView cardHint = tv("0% 不透明 · 100% 透明", 10, DIM, false);
+            cardHint.setPadding(0, 0, 0, dp(4));
+            panel.addView(cardHint);
+
+            LinearLayout blurHead = new LinearLayout(this);
+            blurHead.setOrientation(LinearLayout.HORIZONTAL);
+            blurHead.setGravity(Gravity.CENTER_VERTICAL);
+            blurHead.setPadding(0, dp(8), 0, dp(2));
+            blurHead.addView(tv("卡片模糊度", 12, SUB, false), new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            final TextView blurVal = tv(String.valueOf(Prefs.cardBlur(this)), 12, ACC, true);
+            blurHead.addView(blurVal);
+            panel.addView(blurHead);
+            SeekBar blurSeek = new SeekBar(this);
+            blurSeek.setMax(25);
+            blurSeek.setProgress(Prefs.cardBlur(this));
+            try { blurSeek.setProgressTintList(android.content.res.ColorStateList.valueOf(ACC)); } catch (Exception ignore) {}
+            blurSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                    blurVal.setText(String.valueOf(progress));
+                }
+                public void onStartTrackingTouch(SeekBar bar) {}
+                public void onStopTrackingTouch(SeekBar bar) {
+                    Prefs.setCardBlur(SettingsActivity.this, bar.getProgress());
+                    Bg.invalidate();
+                    ThemeSync.refreshOthers(SettingsActivity.this);
+                    rebuildKeepScroll();
+                }
+            });
+            panel.addView(blurSeek, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        }
         return panel;
     }
 
@@ -1137,7 +1248,8 @@ public class SettingsActivity extends Activity implements Dock.Host {
         super.onResume();
         if (!sig.equals(Palette.sig(this))) {
             rebuildKeepScroll();
-        } else if (!loginShown.equals(Prefs.ghUser(this))) {
+        } else if (!loginShown.equals(Prefs.ghUser(this))
+                || shownMessageUnread != Prefs.messageUnread(this)) {
             rebuildKeepScroll();
         }
         if (!batchLaunching && batchFiles != null && !batchFiles.isEmpty()) {

@@ -40,7 +40,8 @@ public class Glass {
         float d = c.getResources().getDisplayMetrics().density;
         radiusDp = Design.radius(radiusDp);
         if (fill == p.card) {
-            if (p.glass) return new FrostCard(c, radiusDp * d, d, stroke != 0, p.light);
+            if (p.glass || (Bg.hasCustom(c) && Prefs.cardBlur(c) > 0))
+                return new FrostCard(c, radiusDp * d, d, stroke != 0, p.light);
             if (big) return new SolidCard(radiusDp * d, d, fill, stroke, p.light);
         }
         // 毛玻璃模式下，其它颜色的按钮（强调色实心按钮、浅底按钮、透明描边按钮、星标等）
@@ -540,6 +541,9 @@ public class Glass {
                     light ? new int[]{0xE6FFFFFF, 0xD9FFFFFF}
                             : new int[]{0xE61B212B, 0xD9151A22},
                     null, Shader.TileMode.CLAMP));
+            int ca = ctx == null ? 255 : 255 * (100 - Prefs.cardTransparency(ctx)) / 100;
+            fill.setAlpha(ca);
+            fallbackFill.setAlpha(ca);
             // 顶部左上方柔光，制造上亮下暗的立体层次
             glow.setShader(new RadialGradient(b.left + b.width() * 0.22f, b.top + b.height() * 0.12f,
                     Math.max(1f, b.width() * 0.75f),
@@ -575,7 +579,7 @@ public class Glass {
             String key = Bg.keyFor(ctx);
             String uri = Prefs.bgUri(ctx, key);
             if (uri == null || uri.isEmpty()) return false;
-            Bitmap bmp = Bg.load(ctx, uri, true);
+            Bitmap bmp = Bg.load(ctx, uri, Prefs.cardBlur(ctx));
             if (bmp == null || bmp.isRecycled()) return false;
             int[] vl = new int[2], bl = new int[2];
             view.getLocationInWindow(vl); bgView.getLocationInWindow(bl);

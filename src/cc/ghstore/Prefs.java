@@ -774,6 +774,19 @@ public class Prefs {
         if (page == null || page.isEmpty()) return;
         sp(c).edit().putString("page_bg_uri_" + page, uri == null ? "" : uri).apply();
     }
+    public static int cardTransparency(Context c) {
+        return Math.max(0, Math.min(100, sp(c).getInt("card_transparency", 100)));
+    }
+    public static void setCardTransparency(Context c, int v) {
+        sp(c).edit().putInt("card_transparency", Math.max(0, Math.min(100, v))).apply();
+    }
+    public static int cardBlur(Context c) {
+        return Math.max(0, Math.min(25, sp(c).getInt("card_blur", 18)));
+    }
+    public static void setCardBlur(Context c, int v) {
+        sp(c).edit().putInt("card_blur", Math.max(0, Math.min(25, v))).apply();
+    }
+
     public static int bgTransparency(Context c, String page) {
         if (page == null || page.isEmpty()) return 0;
         return sp(c).getInt("page_bg_alpha_" + page, 0);
@@ -796,4 +809,24 @@ public class Prefs {
         }
         return b.toString();
     }
+
+    // ---- 定向消息：记录已处理的最后一条消息，避免重复通知 ----
+    public static long messageLastId(Context c) { return sp(c).getLong("message_last_id", 0); }
+    public static void setMessageLastId(Context c, long v) { sp(c).edit().putLong("message_last_id", Math.max(0, v)).apply(); }
+    public static long messageReadId(Context c) { return sp(c).getLong("message_read_id", 0); }
+    public static void setMessageReadId(Context c, long v) { sp(c).edit().putLong("message_read_id", Math.max(0, v)).apply(); }
+    public static int messageUnread(Context c) { return sp(c).getInt("message_unread", 0); }
+    public static void setMessageUnread(Context c, int v) { sp(c).edit().putInt("message_unread", Math.max(0, v)).apply(); }
+    public static long adminReplyReadId(Context c) { return sp(c).getLong("admin_reply_read_id", 0); }
+    public static void setAdminReplyReadId(Context c, long v) { sp(c).edit().putLong("admin_reply_read_id", Math.max(0, v)).apply(); }
+    public static long adminChatReadId(Context c, String code) {
+        if (code == null || code.isEmpty()) return 0;
+        return sp(c).getLong("admin_chat_read_" + code, 0);
+    }
+    public static void setAdminChatReadId(Context c, String code, long v) {
+        if (code == null || code.isEmpty()) return;
+        sp(c).edit().putLong("admin_chat_read_" + code, Math.max(0, v)).apply();
+    }
+    public static String messagePreview(Context c) { return sp(c).getString("message_preview", ""); }
+    public static void setMessagePreview(Context c, String v) { sp(c).edit().putString("message_preview", v == null ? "" : v).apply(); }
 }

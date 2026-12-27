@@ -149,6 +149,7 @@ public class MainActivity extends Activity implements Dock.Host {
         buildUi();
         showTab(rankMode ? TAB_RANK : TAB_REC);
         UpdateChecker.checkOnLaunch(this);
+        MessageNotifier.checkAsync(this);
         playIntro();
     }
 

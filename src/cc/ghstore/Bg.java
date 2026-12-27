@@ -37,6 +37,11 @@ public final class Bg {
         return "home";
     }
 
+    public static boolean hasCustom(Context c) {
+        String key = keyFor(c);
+        return !key.isEmpty() && !Prefs.bgUri(c, key).isEmpty();
+    }
+
     public static String sig(Context c) {
         return Prefs.bgSig(c);
     }
@@ -61,10 +66,14 @@ public final class Bg {
         return new PageBg(bmp, Prefs.bgTransparency(c, key), p.bg);
     }
 
-    static Bitmap load(Context c, String uriText) { return load(c, uriText, false); }
+    static Bitmap load(Context c, String uriText) { return load(c, uriText, 0); }
 
     static Bitmap load(Context c, String uriText, boolean blur) {
-        String cacheKey = blur ? (uriText + "#blur") : uriText;
+        return load(c, uriText, blur ? 18 : 0);
+    }
+
+    static Bitmap load(Context c, String uriText, int blurRadius) {
+        String cacheKey = blurRadius > 0 ? (uriText + "#blur" + blurRadius) : uriText;
         Bitmap hit = CACHE.get(cacheKey);
         if (hit != null && !hit.isRecycled()) return hit;
         try {
@@ -89,7 +98,7 @@ public final class Bg {
             Bitmap bmp = BitmapFactory.decodeStream(in, null, opt);
             in.close();
             if (bmp == null) return null;
-            if (blur) bmp = blur(c, bmp);
+            if (blurRadius > 0) bmp = blur(c, bmp, blurRadius);
             CACHE.put(cacheKey, bmp);
             return bmp;
         } catch (Exception ignore) {
@@ -99,15 +108,18 @@ public final class Bg {
 
     /** 仅用于玻璃卡片内部的背景采样；页面背景仍保持清晰。 */
     static Bitmap blur(Context c, Bitmap src) {
-        if (src == null) return null;
+        return blur(c, src, 18);
+    }
+
+    static Bitmap blur(Context c, Bitmap src, int radius) {
+        if (src == null) return src;
         try {
             android.renderscript.RenderScript rs = android.renderscript.RenderScript.create(c);
             android.renderscript.Allocation in = android.renderscript.Allocation.createFromBitmap(rs, src);
             android.renderscript.Allocation outA = android.renderscript.Allocation.createTyped(rs, in.getType());
             android.renderscript.ScriptIntrinsicBlur script = android.renderscript.ScriptIntrinsicBlur.create(
                     rs, android.renderscript.Element.U8_4(rs));
-            float dens = c.getResources().getDisplayMetrics().density;
-            script.setRadius(Math.min(25f, Math.max(10f, 18f * dens)));
+            script.setRadius(Math.min(25f, Math.max(0f, radius)));
             script.setInput(in);
             script.forEach(outA);
             outA.copyTo(src);

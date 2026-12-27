@@ -1,6 +1,6 @@
 {
-  "enabled": false,
-  "min_version_code": 395,
-  "latest_version_code": 395,
-  "message": "本次为优化更新\n请更新到最新版本。"
+  "enabled": true,
+  "min_version_code": 415,
+  "latest_version_code": 415,
+  "message": "修复了一些已知问题\n请更新到最新版本。"
 }

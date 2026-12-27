@@ -11,6 +11,7 @@ public class App extends Application {
         super.onCreate();
         ThemeSync.init(this);
         UpdateScheduler.cancelAll(this);
+        MessageScheduler.schedule(this);
         registerActivityLifecycleCallbacks(new ActivityLifecycleCallbacks() {
             public void onActivityCreated(Activity a, Bundle b) {
                 ThemeSync.add(a);

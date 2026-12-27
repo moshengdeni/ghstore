@@ -15,6 +15,11 @@ public class VersionLogicTest {
         must(VersionLogic.cmp("1.2.10", "1.2.9"), 1);
         must(VersionLogic.cmp("2.0", "10.0"), -1);
         must(VersionLogic.cmp("1.2.3", "1.2.3"), 0);
+        must(VersionLogic.cmp("28.3", "28.2052"), 1);
+        must(VersionLogic.cmp("28.2052", "28.3"), -1);
+        must(VersionLogic.cmp("28.2053", "28.2052"), 1);
+        must(VersionLogic.cmp("28.4", "28.2053"), 1);
+
         System.out.println("VersionLogicTest OK");
     }
 }

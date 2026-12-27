@@ -344,6 +344,8 @@ public class DockHostActivity extends ActivityGroup {
             switchTo(idx, false);
         }
         if (current >= 0) Dock.syncToCurrent(this, current == PAGE_RANK ? Dock.HOME : current);
+        Dock.refresh(this);
+        MessageNotifier.checkAsync(this);
         if (!noticeChecked) {
             noticeChecked = true;
             RemoteNotice.checkAsync(this, 1400);

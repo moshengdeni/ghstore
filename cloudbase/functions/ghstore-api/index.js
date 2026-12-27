@@ -130,6 +130,13 @@ exports.main = async (event, context) => {
       } else if (action === "privilege") {
         data = await rpc("gh_admin_update", { p_code: String(b.code || ""), p_privilege: String(b.privilege || "normal") });
         if (data.ok) await rpc("gh_audit_log", { p_admin: a.admin.login, p_action: "privilege", p_code: String(b.code || ""), p_detail: { privilege: String(b.privilege || "normal") } });
+      } else if (action === "replies") {
+        data = await rpc("gh_admin_replies", {});
+      } else if (action === "messages") {
+        data = await rpc("gh_admin_messages", { p_code: String(b.code || "") });
+      } else if (action === "send_message") {
+        data = await rpc("gh_admin_send_message", { p_code: String(b.code || ""), p_body: String(b.message || "") });
+        if (data.ok) await rpc("gh_audit_log", { p_admin: a.admin.login, p_action: "send_message", p_code: String(b.code || ""), p_detail: { id: data.id || 0 } });
       } else if (action === "code") {
         data = await rpc("gh_admin_update", { p_code: String(b.code || ""), p_new_code: String(b.new_code || "") });
         if (data.ok) await rpc("gh_audit_log", { p_admin: a.admin.login, p_action: "code", p_code: String(b.code || ""), p_detail: { new_code: String(b.new_code || "") } });

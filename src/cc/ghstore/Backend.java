@@ -149,10 +149,10 @@ public final class Backend {
     public static boolean isAdmin(Context c) { return "admin".equals(Prefs.userPrivilege(c)); }
 
     public static boolean canEnterAdmin(Context c) {
-        if (!isAdmin(c)) return false;
-        String bound = Prefs.backendGithub(c), gh = Prefs.ghUser(c);
-        return bound != null && !bound.isEmpty() && gh != null && !gh.isEmpty()
-                && bound.equalsIgnoreCase(gh) && Prefs.token(c).length() > 10;
+        // 入口只要求已登录 GitHub；管理员账号、设备和指纹由服务端每个请求重新校验。
+        // 不依赖升级前缓存下来的 privilege / backend_github，避免更新后旧缓存导致误拦截。
+        String gh = Prefs.ghUser(c);
+        return gh != null && !gh.isEmpty() && Prefs.token(c).length() > 10;
     }
 
     static String admin(Context c) {
@@ -259,5 +259,42 @@ public final class Backend {
         else return new JSONObject();
         try { return functionRaw(b, timeoutMs); }
         catch (Error e) { throw e; }
+    }
+
+    public static JSONArray fetchMessages(Context c, int timeoutMs) throws Exception {
+        JSONObject b = new JSONObject(); b.put("p_install", Prefs.installId(c));
+        JSONObject o = rpc(c, "gh_messages_fetch", b, PUBLISHABLE_KEY, timeoutMs);
+        if (o.has("error")) throw new Exception(o.optString("error"));
+        JSONArray a = o.optJSONArray("messages");
+        return a == null ? new JSONArray() : a;
+    }
+
+    public static JSONObject replyMessage(Context c, long id, String text, int timeoutMs) throws Exception {
+        JSONObject b = new JSONObject();
+        b.put("p_install", Prefs.installId(c)); b.put("p_id", id); b.put("p_body", text == null ? "" : text.trim());
+        JSONObject o = rpc(c, "gh_message_reply", b, PUBLISHABLE_KEY, timeoutMs);
+        if (o.has("error")) throw new Exception(o.optString("error"));
+        return o;
+    }
+
+    public static JSONObject adminSendMessage(Context c, String code, String message, int timeoutMs) throws Exception {
+        JSONObject b = adminBody(c); b.put("op", "admin"); b.put("action", "send_message");
+        b.put("code", code == null ? "" : code.trim()); b.put("message", message == null ? "" : message.trim());
+        return functionRaw(b, timeoutMs);
+    }
+
+    public static JSONArray adminMessages(Context c, String code, int timeoutMs) throws Exception {
+        JSONObject b = adminBody(c); b.put("op", "admin"); b.put("action", "messages");
+        b.put("code", code == null ? "" : code.trim());
+        JSONObject o = functionRaw(b, timeoutMs);
+        JSONArray a = o.optJSONArray("messages");
+        return a == null ? new JSONArray() : a;
+    }
+
+    public static JSONArray adminReplies(Context c, int timeoutMs) throws Exception {
+        JSONObject b = adminBody(c); b.put("op", "admin"); b.put("action", "replies");
+        JSONObject o = functionRaw(b, timeoutMs);
+        JSONArray a = o.optJSONArray("replies");
+        return a == null ? new JSONArray() : a;
     }
 }

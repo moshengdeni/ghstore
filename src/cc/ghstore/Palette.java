@@ -67,6 +67,8 @@ public class Palette {
             p.gold = 0xFFE3B341;
             p.chip = 0xFF21262D;
         }
+        int alpha = 255 * (100 - Prefs.cardTransparency(c)) / 100;
+        p.card = (p.card & 0x00FFFFFF) | (Math.max(0, Math.min(255, alpha)) << 24);
         return p;
     }
 
@@ -81,6 +83,7 @@ public class Palette {
     /** 主题签名，用于检测设置页改了亮暗/强调色后让其它页面重建。 */
     public static String sig(android.content.Context c) {
         String mode = (Prefs.frosted(c) ? "F" : "") + (Prefs.themeMode(c) == 0 ? "L" : "D");
-        return mode + Prefs.accentColor(c) + "|" + Bg.sig(c);
+        return mode + Prefs.accentColor(c) + "|" + Bg.sig(c) + "|ct=" + Prefs.cardTransparency(c)
+                + "|cb=" + Prefs.cardBlur(c);
     }
 }

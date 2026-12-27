@@ -2,6 +2,9 @@ package cc.ghstore;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Dialog;
+import android.graphics.drawable.ColorDrawable;
+import android.view.Window;
 import android.graphics.Typeface;
 import android.os.Bundle;
 import android.os.Handler;
@@ -591,6 +594,22 @@ public class StatsActivity extends Activity {
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         codeLp.leftMargin = dp(6);
         actions.addView(codeBtn, codeLp);
+        TextView notifyBtn = miniBtn("发送通知");
+        notifyBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { showSendNotifyDialog(code); }
+        });
+        LinearLayout.LayoutParams notifyLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        notifyLp.leftMargin = dp(6);
+        actions.addView(notifyBtn, notifyLp);
+        TextView msgBtn = miniBtn("消息记录");
+        msgBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { showMessagesCodeDialog(code); }
+        });
+        LinearLayout.LayoutParams msgLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        msgLp.leftMargin = dp(6);
+        actions.addView(msgBtn, msgLp);
         row.addView(actions);
         LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -701,6 +720,172 @@ public class StatsActivity extends Activity {
                 });
             }
         }).start();
+    }
+
+    void showMessagesCodeDialog() { showMessagesCodeDialog(""); }
+
+    void showMessagesCodeDialog(String presetCode) {
+        final String code = presetCode == null ? "" : presetCode.trim();
+        if (code.isEmpty()) {
+            final Dialog d = new Dialog(this);
+            d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+            LinearLayout panel = new LinearLayout(this);
+            panel.setOrientation(LinearLayout.VERTICAL);
+            panel.setPadding(dp(18), dp(16), dp(18), dp(12));
+            panel.setBackground(Glass.make(this, CARD, LINE, 22, true));
+            panel.addView(tv("消息记录", 17, TXT, true));
+            final EditText input = input("用户编码");
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            ilp.topMargin = dp(12); panel.addView(input, ilp);
+            TextView query = tv("查询", 13, p.onAccent, true); query.setGravity(Gravity.CENTER);
+            query.setPadding(dp(14), dp(10), dp(14), dp(10));
+            query.setBackground(Glass.make(this, ACC, 0, 14, false));
+            query.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    String c = input.getText().toString().trim();
+                    if (c.isEmpty()) { toast("输入用户编码"); return; }
+                    d.dismiss(); showMessageLog(c);
+                }
+            });
+            LinearLayout.LayoutParams qlp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            qlp.topMargin = dp(12); panel.addView(query, qlp);
+            d.setContentView(panel); d.show();
+            Window w = d.getWindow();
+            if (w != null) { w.setBackgroundDrawable(new ColorDrawable(0)); w.setLayout((int)(getResources().getDisplayMetrics().widthPixels*0.9f), LinearLayout.LayoutParams.WRAP_CONTENT); }
+            return;
+        }
+        startActivity(new android.content.Intent(StatsActivity.this, AdminChatActivity.class).putExtra("code", code));
+        overridePendingTransition(0, 0);
+    }
+
+    void showMessageLog(final String code) {
+        final Dialog d = new Dialog(this);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(18), dp(16), dp(18), dp(12));
+        panel.setBackground(Glass.make(this, CARD, LINE, 22, true));
+        panel.addView(tv("消息记录 · " + code, 17, TXT, true));
+        final LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        final ScrollView sv = new ScrollView(this);
+        sv.setVerticalScrollBarEnabled(false);
+        sv.addView(list, new ScrollView.LayoutParams(
+                ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(340));
+        slp.topMargin = dp(12);
+        panel.addView(sv, slp);
+        TextView close = tv("关闭", 13, p.onAccent, true); close.setGravity(Gravity.CENTER);
+        close.setPadding(dp(14), dp(10), dp(14), dp(10));
+        close.setBackground(Glass.make(this, ACC, 0, 14, false));
+        close.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { d.dismiss(); } });
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        clp.topMargin = dp(12); panel.addView(close, clp);
+        d.setContentView(panel); d.show();
+        Window w = d.getWindow();
+        if (w != null) { w.setBackgroundDrawable(new ColorDrawable(0)); w.setLayout((int)(getResources().getDisplayMetrics().widthPixels*0.9f), LinearLayout.LayoutParams.WRAP_CONTENT); }
+        list.addView(tv("加载中…", 13, DIM, false));
+        new Thread(new Runnable() {
+            public void run() {
+                JSONArray a = null; String err = null;
+                try { a = Backend.adminMessages(StatsActivity.this, code, 4000); }
+                catch (Exception e) { err = e.getMessage() == null ? "查询失败" : e.getMessage(); }
+                final JSONArray fa = a; final String fe = err;
+                ui.post(new Runnable() { public void run() {
+                    if (isFinishing()) return;
+                    list.removeAllViews();
+                    if (fe != null) { list.addView(tv("加载失败：" + fe, 13, ERR, false)); return; }
+                    if (fa == null || fa.length() == 0) { list.addView(tv("暂无消息", 13, DIM, false)); return; }
+                    for (int i = 0; i < fa.length(); i++) {
+                        JSONObject m = fa.optJSONObject(i); if (m == null) continue;
+                        boolean admin = "admin".equals(m.optString("sender", ""));
+                        LinearLayout c = new LinearLayout(StatsActivity.this);
+                        c.setOrientation(LinearLayout.VERTICAL);
+                        c.setPadding(dp(12), dp(9), dp(12), dp(9));
+                        c.setBackground(Glass.make(StatsActivity.this, admin ? CARD : p.bg, LINE, 12, false));
+                        String when = m.optString("created_at", "");
+                        if (when.length() >= 16) when = when.substring(5, 16).replace('T', ' ');
+                        c.addView(tv((admin ? "管理员" : "用户") + (when.isEmpty() ? "" : "  ·  " + when),
+                                10, admin ? ACC : DIM, true));
+                        TextView b = tv(m.optString("body", ""), 13, TXT, false);
+                        b.setPadding(0, dp(4), 0, 0); c.addView(b);
+                        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                        lp.topMargin = dp(7); list.addView(c, lp);
+                    }
+                }});
+            }
+        }).start();
+    }
+
+    void showSendNotifyDialog() { showSendNotifyDialog(""); }
+
+    void showSendNotifyDialog(String presetCode) {
+        final Dialog d = new Dialog(this);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(18), dp(16), dp(18), dp(12));
+        panel.setBackground(Glass.make(this, CARD, LINE, 22, true));
+        panel.addView(tv("发送通知", 17, TXT, true));
+        final EditText code = input("用户编码");
+        if (presetCode != null) code.setText(presetCode);
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        clp.topMargin = dp(12); panel.addView(code, clp);
+        final EditText msg = new EditText(this);
+        msg.setHint("通知内容"); msg.setHintTextColor(DIM); msg.setTextColor(TXT); msg.setTextSize(13);
+        msg.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        msg.setMinLines(4); msg.setPadding(dp(11), dp(9), dp(11), dp(9));
+        msg.setBackground(Glass.make(this, p.bg, LINE, 11, false));
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        mlp.topMargin = dp(10); panel.addView(msg, mlp);
+        LinearLayout actions = new LinearLayout(this);
+        actions.setGravity(Gravity.END);
+        TextView cancel = tv("取消", 12, SUB, false);
+        cancel.setPadding(dp(12), dp(9), dp(12), dp(9));
+        cancel.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { d.dismiss(); } });
+        TextView send = tv("发送", 13, p.onAccent, true);
+        send.setGravity(Gravity.CENTER);
+        send.setPadding(dp(18), dp(10), dp(18), dp(10));
+        send.setBackground(Glass.make(this, ACC, 0, 14, false));
+        send.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                final String c = code.getText().toString().trim();
+                final String m = msg.getText().toString().trim();
+                if (c.isEmpty() || m.isEmpty()) { toast("填写用户编码和通知内容"); return; }
+                send.setEnabled(false);
+                new Thread(new Runnable() {
+                    public void run() {
+                        String err = null;
+                        try { Backend.adminSendMessage(StatsActivity.this, c, m, 4000); }
+                        catch (Exception e) { err = e.getMessage() == null ? "发送失败" : e.getMessage(); }
+                        final String fe = err;
+                        ui.post(new Runnable() { public void run() {
+                            send.setEnabled(true);
+                            if (fe != null) { toast("发送失败：" + fe); return; }
+                            d.dismiss(); toast("通知已发送");
+                        }});
+                    }
+                }).start();
+            }
+        });
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        slp.leftMargin = dp(8); actions.addView(send, slp);
+        actions.addView(cancel, 0);
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        alp.topMargin = dp(14); panel.addView(actions, alp);
+        d.setContentView(panel); d.show();
+        Window w = d.getWindow();
+        if (w != null) { w.setBackgroundDrawable(new ColorDrawable(0)); w.setLayout((int)(getResources().getDisplayMetrics().widthPixels*0.9f), LinearLayout.LayoutParams.WRAP_CONTENT); }
+        Motion.dialogIn(d, panel);
     }
 
     void confirmBan(final String code, final boolean ban) {
