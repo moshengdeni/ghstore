@@ -116,7 +116,7 @@ public final class RemoteNotice {
         tlp.topMargin = dp * 12;
         card.addView(title, tlp);
 
-        final ScrollView sv = new ScrollView(act);
+        final ScrollView sv = new NoScrollView(act);
         sv.setVerticalScrollBarEnabled(false);
         TextView body = text(act, n.body, 14, p.sub, false);
         body.setLineSpacing(0, 1.2f);

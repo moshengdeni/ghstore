@@ -26,14 +26,14 @@ public final class Motion {
     public static final long PRESS_OUT_MS = 190L;
     public static final long SMALL_MS = 200L;
     public static final long CARD_MS = 300L;
-    public static final long PANEL_MS = 320L;
+    public static final long PANEL_MS = 200L;
     public static final long PAGE_MS = 400L;
     public static final long DIALOG_IN_MS = 280L;
     public static final long DIALOG_OUT_MS = 200L;
     public static final long STAGGER_MS = 55L;
 
     public static final float PRESS_SCALE = 0.95f;
-    public static final float REBOUND_SCALE = 1.03f;
+    public static final float REBOUND_SCALE = 1.0f;
     public static final float CARD_PRESS_SCALE = 0.97f;
 
     public static boolean reduced(Context c) {
@@ -95,12 +95,10 @@ public final class Motion {
         if (v == null) return;
         v.setOnFocusChangeListener(new View.OnFocusChangeListener() {
             public void onFocusChange(View view, boolean hasFocus) {
-                if (reduced(view.getContext())) return;
+                // 搜索框只改变焦点状态，不做放大/缩小动画，避免被容器裁切。
                 view.animate().cancel();
-                view.animate().scaleX(hasFocus ? 1.012f : 1f)
-                        .scaleY(hasFocus ? 1.012f : 1f)
-                        .setDuration(SMALL_MS)
-                        .setInterpolator(hasFocus ? SPRING : STANDARD).start();
+                view.setScaleX(1f);
+                view.setScaleY(1f);
             }
         });
     }

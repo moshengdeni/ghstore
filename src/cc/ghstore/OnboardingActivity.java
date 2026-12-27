@@ -36,7 +36,7 @@ public class OnboardingActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackground(Glass.bg(this));
-        ScrollView sv = new ScrollView(this);
+        ScrollView sv = new NoScrollView(this);
         sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -52,7 +52,7 @@ public class OnboardingActivity extends Activity {
 
         addItem(box, "发现项目", "搜索 GitHub 开源项目，查看 README、图片和社区讨论。");
         addItem(box, "下载安装", "选择需要的版本和安装包，下载后安装到手机。");
-        addItem(box, "检测更新（测试版）", "识别手机里已安装应用对应的 GitHub 项目，检测有没有新版本。");
+        addItem(box, "检测更新", "识别手机里已安装应用对应的 GitHub 项目，检测有没有新版本。");
         addItem(box, "后台检查", "允许通知后，后台定时检查更新并提醒。");
 
         TextView start = tv("开始使用", 15, p.onAccent, true);

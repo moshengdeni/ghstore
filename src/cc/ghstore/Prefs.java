@@ -68,14 +68,13 @@ public class Prefs {
         return ghUser(c).length() > 0 && token(c).length() > 10;
     }
 
-    // ---- 主题：0 亮色，1 暗色；毛玻璃为独立开关，叠加在亮/暗之上 ----
+    // ---- 主题：0 亮色，1 暗色 ----
     public static int themeMode(Context c) {
         int m = sp(c).getInt("theme_mode", -1);
         if (m == 0 || m == 1) return m;
         if (m == 2 || m == 3) {
-            // 旧版：2 毛玻璃、3 液态玻璃 → 统一回亮色；液态玻璃效果取消，毛玻璃转成独立开关
-            sp(c).edit().putInt("theme_mode", 0).putBoolean("light", true)
-                    .putBoolean("frosted", m == 2).apply();
+            // 旧版视觉模式统一回亮色
+            sp(c).edit().putInt("theme_mode", 0).putBoolean("light", true).apply();
             return 0;
         }
         return sp(c).getBoolean("light", false) ? 0 : 1;
@@ -90,9 +89,13 @@ public class Prefs {
         return themeMode(c) == 0;
     }
 
-    /** 毛玻璃开关（叠加在亮色或暗色上） */
+    /** 毛玻璃开关：只改变卡片、导航栏、弹窗等组件材质，不模糊页面背景。 */
     public static boolean frosted(Context c) {
         return sp(c).getBoolean("frosted", false);
+    }
+
+    public static void setFrosted(Context c, boolean v) {
+        sp(c).edit().putBoolean("frosted", v).apply();
     }
 
     public static String aiChatJson(Context c) {
@@ -162,23 +165,6 @@ public class Prefs {
         sp(c).edit().putBoolean("splash_on", v).apply();
     }
 
-    public static void setFrosted(Context c, boolean v) {
-        sp(c).edit().putBoolean("frosted", v).apply();
-    }
-
-    /** 液态玻璃（外观下的独立开关，位于毛玻璃下方）。 */
-    public static boolean liquid(Context c) {
-        return sp(c).getBoolean("liquid_glass", false);
-    }
-
-    public static void setLiquid(Context c, boolean v) {
-        sp(c).edit().putBoolean("liquid_glass", v).apply();
-    }
-
-    public static boolean glass(Context c) {
-        return frosted(c);
-    }
-
     public static void setLight(Context c, boolean v) {
         setThemeMode(c, v ? 0 : 1);
     }
@@ -193,15 +179,6 @@ public class Prefs {
 
     public static void setAccentColor(Context c, int v) {
         sp(c).edit().putInt("accent", v).apply();
-    }
-
-    /** 0 默认 1 毛玻璃 2 液态玻璃 */
-    public static int glassMode(Context c) {
-        return sp(c).getInt("glass_mode", 0);
-    }
-
-    public static void setGlassMode(Context c, int v) {
-        sp(c).edit().putInt("glass_mode", v).apply();
     }
 
     public static int glassAlpha(Context c) {
@@ -459,6 +436,10 @@ public class Prefs {
         if (v == null || v.isEmpty()) v = "normal";
         sp(c).edit().putString("backend_privilege", v).apply();
     }
+    public static String backendGithub(Context c) { return sp(c).getString("backend_github", ""); }
+    public static void setBackendGithub(Context c, String v) {
+        sp(c).edit().putString("backend_github", v == null ? "" : v).apply();
+    }
     public static int userDaysOnline(Context c) { return sp(c).getInt("backend_days_online", 0); }
     public static void setUserDaysOnline(Context c, int v) { sp(c).edit().putInt("backend_days_online", v).apply(); }
 
@@ -659,6 +640,14 @@ public class Prefs {
         return sp(c).getString("d_repo_" + id, null);
     }
 
+    public static void putDownloadModule(Context c, long id, String json) {
+        if (id > 0) sp(c).edit().putString("d_mod_" + id, json == null ? "" : json).apply();
+    }
+
+    public static String dlModule(Context c, long id) {
+        return sp(c).getString("d_mod_" + id, null);
+    }
+
     // ---- 已安装应用包名 -> GitHub 仓库映射（用于更新检测） ----
     public static void setPkgRepo(Context c, String pkg, String repo) {
         if (pkg == null || pkg.isEmpty() || repo == null || repo.isEmpty()) return;
@@ -774,5 +763,37 @@ public class Prefs {
     public static Uri uriFor(Context c, File f) {
         return new Uri.Builder().scheme("content").authority("cc.ghstore.files")
                 .appendPath(f.getName()).build();
+    }
+
+    // ---- 每个页面独立的自定义背景（URI 来自系统文件选择器，持久化读取授权） ----
+    public static String bgUri(Context c, String page) {
+        if (page == null || page.isEmpty()) return "";
+        return sp(c).getString("page_bg_uri_" + page, "");
+    }
+    public static void setBgUri(Context c, String page, String uri) {
+        if (page == null || page.isEmpty()) return;
+        sp(c).edit().putString("page_bg_uri_" + page, uri == null ? "" : uri).apply();
+    }
+    public static int bgTransparency(Context c, String page) {
+        if (page == null || page.isEmpty()) return 0;
+        return sp(c).getInt("page_bg_alpha_" + page, 0);
+    }
+    public static void setBgTransparency(Context c, String page, int transparency) {
+        if (page == null || page.isEmpty()) return;
+        sp(c).edit().putInt("page_bg_alpha_" + page,
+                Math.max(0, Math.min(100, transparency))).apply();
+    }
+    /** 所有页面背景配置的稳定签名，用于主题同步和页面重建判断。 */
+    public static String bgSig(Context c) {
+        SharedPreferences s = sp(c);
+        StringBuilder b = new StringBuilder();
+        java.util.Map<String, ?> all = s.getAll();
+        java.util.TreeSet<String> keys = new java.util.TreeSet<String>();
+        for (String k : all.keySet()) if (k != null && k.startsWith("page_bg_")) keys.add(k);
+        for (String k : keys) {
+            Object v = all.get(k);
+            b.append(k).append('=').append(String.valueOf(v)).append(';');
+        }
+        return b.toString();
     }
 }

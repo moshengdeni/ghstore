@@ -27,32 +27,21 @@ public class Palette {
         p.onAccent = contrast(p.accent);
         if (p.glass) {
             if (p.light) {
-                // 亮色毛玻璃：背景与亮色普通模式完全一致，只改卡片材质（背景略深于白色卡片）
                 p.bg = 0xFFEDF1F6;
                 p.card = 0xCCFFFFFF;
-                p.line = 0xFFD8DEE6;
-                p.text = 0xFF1F2328;
-                p.sub = 0xFF57606A;
-                p.dim = 0xFF8C959F;
-                p.ok = 0xFF1A7F37;
-                p.warn = 0xFF9A6700;
-                p.err = 0xFFCF222E;
-                p.gold = 0xFF9A6700;
-                p.chip = 0xFFEFF2F5;
             } else {
-                // 暗色毛玻璃：背景与暗色普通模式完全一致，只改卡片材质
                 p.bg = 0xFF0D1117;
                 p.card = 0xCC1B212B;
-                p.line = 0x33FFFFFF;
-                p.text = 0xFFE6EDF3;
-                p.sub = 0xFF8B949E;
-                p.dim = 0xFF6E7681;
-                p.ok = 0xFF3FB950;
-                p.warn = 0xFFD29922;
-                p.err = 0xFFF85149;
-                p.gold = 0xFFE3B341;
-                p.chip = 0xFF21262D;
             }
+            p.line = p.light ? 0xFFD8DEE6 : 0x33FFFFFF;
+            p.text = p.light ? 0xFF1F2328 : 0xFFE6EDF3;
+            p.sub = p.light ? 0xFF57606A : 0xFF8B949E;
+            p.dim = p.light ? 0xFF8C959F : 0xFF6E7681;
+            p.ok = p.light ? 0xFF1A7F37 : 0xFF3FB950;
+            p.warn = p.light ? 0xFF9A6700 : 0xFFD29922;
+            p.err = p.light ? 0xFFCF222E : 0xFFF85149;
+            p.gold = p.light ? 0xFF9A6700 : 0xFFE3B341;
+            p.chip = p.light ? 0xFFEFF2F5 : 0xFF21262D;
         } else if (p.light) {
             p.bg = 0xFFEDF1F6;
             p.card = 0xFFFFFFFF;
@@ -92,6 +81,6 @@ public class Palette {
     /** 主题签名，用于检测设置页改了亮暗/强调色后让其它页面重建。 */
     public static String sig(android.content.Context c) {
         String mode = (Prefs.frosted(c) ? "F" : "") + (Prefs.themeMode(c) == 0 ? "L" : "D");
-        return mode + Prefs.accentColor(c);
+        return mode + Prefs.accentColor(c) + "|" + Bg.sig(c);
     }
 }

@@ -206,7 +206,44 @@ public class Gh {
         return s;
     }
 
+    /** 为 size 缺失的资产（尤其是源码 ZIP）通过 HEAD 获取真实 Content-Length。 */
+    public static void fillMissingSizes(List<Release> rels) {
+        if (rels == null) return;
+        int checked = 0;
+        for (Release r : rels) {
+            if (r == null || r.apks == null) continue;
+            for (Asset a : r.apks) {
+                if (a == null || a.size > 0 || a.url == null || !a.url.startsWith("http")) continue;
+                if (checked++ >= 20) return;
+                java.net.HttpURLConnection h = null;
+                try {
+                    h = (java.net.HttpURLConnection) new java.net.URL(a.url).openConnection();
+                    h.setInstanceFollowRedirects(true);
+                    h.setRequestMethod("HEAD");
+                    h.setConnectTimeout(3500);
+                    h.setReadTimeout(3500);
+                    h.setRequestProperty("User-Agent", Net.ua);
+                    h.setRequestProperty("Accept-Encoding", "identity");
+                    h.getResponseCode();
+                    String cl = h.getHeaderField("Content-Length");
+                    if (cl != null) {
+                        long n = Long.parseLong(cl.trim());
+                        if (n > 0) a.size = n;
+                    }
+                } catch (Exception ignore) {
+                } finally { if (h != null) h.disconnect(); }
+            }
+        }
+    }
+
     /** 版本列表，带一天缓存；完全没有 release 的仓库给一个源码包，保证一定有下载项。 */
+    /** 强制从 GitHub 获取最新 Release，并更新本地缓存。 */
+    public static List<Release> releasesFresh(Context c, String full, int n) throws Exception {
+        String body = Net.api("/repos/" + full + "/releases?per_page=" + n);
+        Prefs.relsPut(c, full, body);
+        return ensureDownloadable(parseReleases(body), full);
+    }
+
     public static List<Release> releases(Context c, String full, int n) throws Exception {
         String body = Prefs.relsGet(c, full);
         if (body == null) {
@@ -284,7 +321,29 @@ public class Gh {
         return sum;
     }
 
+    /** 与项目详情相同的 GitHub README 加载逻辑：API 读取、Base64 解码、图片绝对化、Markdown 截断。 */
+    public static String readme(String full) throws Exception {
+        if (full == null || full.isEmpty()) return "";
+        String body = Net.api("/repos/" + full + "/readme");
+        return processReadmeJson(body, full, "HEAD");
+    }
+
     // ------------------------------------------------------------- 详情
+
+    /** 与项目详情一致的 README 解析：GitHub readme API、Base64、相对图片绝对化、长度限制。 */
+    static String processReadmeJson(String body, String full, String branch) {
+        if (body == null || body.isEmpty()) return "";
+        try {
+            JSONObject r = new JSONObject(body);
+            String content = r.optString("content", "")
+                    .replace("\n", "").replace("\r", "");
+            String rawText = new String(Base64.decode(content, Base64.DEFAULT), "UTF-8");
+            String readmePath = r.optString("path", "");
+            return keepMarkdown(absolutizeImages(rawText, full, branch, readmePath), 12000);
+        } catch (Exception ignore) {
+            return "";
+        }
+    }
 
     public static Detail detail(String full) {
         Detail d = new Detail();
@@ -369,8 +428,8 @@ public class Gh {
                 byte[] raw = Base64.decode(content.replace("\n", "").replace("\r", ""), Base64.DEFAULT);
                 String rawText = new String(raw, "UTF-8");
                 String readmePath = r.optString("path", "");
-                // 把相对路径 / HTML 图片改成绝对地址，供 Markdown 渲染器直接加载
-                d.readme = keepMarkdown(absolutizeImages(rawText, full, branch[0], readmePath), 12000);
+                // 与模块详情共用同一套 README 清洗逻辑
+                d.readme = processReadmeJson(readmeBody[0], full, branch[0]);
                 d.images = extractImages(rawText, full, branch[0], readmePath);
             } catch (Exception ignore) {
             }

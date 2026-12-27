@@ -63,6 +63,7 @@ public class DownloadActivity extends Activity implements Dock.Host {
         long speed;
         long etaSec = -1;
         File file;
+        RootModule module;
     }
 
     @Override
@@ -177,7 +178,7 @@ public class DownloadActivity extends Activity implements Dock.Host {
         });
         panel.addView(cancel);
 
-        ScrollView sv = new ScrollView(this);
+        ScrollView sv = new NoScrollView(this);
         sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
         sv.addView(panel, new ScrollView.LayoutParams(
                 ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
@@ -278,7 +279,7 @@ public class DownloadActivity extends Activity implements Dock.Host {
         root.addView(optRow);
         updateChanLabel();
 
-        ScrollView sv = new ScrollView(this);
+        ScrollView sv = new NoScrollView(this);
         sv.setFillViewport(true);
         sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
         listBox = new LinearLayout(this);
@@ -319,6 +320,10 @@ public class DownloadActivity extends Activity implements Dock.Host {
                     it.url = c.getString(c.getColumnIndexOrThrow(DownloadManager.COLUMN_URI));
                     String repo = Prefs.dlRepo(this, it.id);
                     it.repo = repo == null ? "" : repo;
+                    String mj = Prefs.dlModule(this, it.id);
+                    if (mj != null && !mj.isEmpty()) {
+                        try { it.module = RootModule.fromJson(new org.json.JSONObject(mj)); } catch (Exception ignore) {}
+                    }
                     String lu = c.getString(c.getColumnIndexOrThrow(DownloadManager.COLUMN_LOCAL_URI));
                     if (lu != null && lu.startsWith("file://")) {
                         File local = new File(Uri.parse(lu).getPath());
@@ -388,9 +393,6 @@ public class DownloadActivity extends Activity implements Dock.Host {
         int s = unzipping.size();
         for (Item it : items) {
             int pct = it.total > 0 ? (int) (it.done * 100 / it.total) : 0;
-            boolean apkFile = it.name != null
-                    && it.name.toLowerCase(java.util.Locale.ROOT).endsWith(".apk");
-            if (!apkFile) pct = 0;
             s = s * 31 + it.status * 7 + pct + it.name.hashCode();
         }
         return s;
@@ -646,7 +648,7 @@ public class DownloadActivity extends Activity implements Dock.Host {
         }
         String sub = (it.repo.isEmpty() ? "" : it.repo)
                 + (it.version.isEmpty() ? "" : "  " + it.version)
-                + (shownSize > 0 ? "  " + size(shownSize) : "");
+                + (shownSize > 0 ? "  " + size(shownSize) : (active ? "  大小计算中" : ""));
         if (zip && (innerApk != null || unz)) sub = sub + "  已解压";
         TextView subTv = tv(sub.isEmpty() ? "本地文件" : sub, 12, SUB, false);
         subTv.setFontFeatureSettings("tnum");
@@ -656,10 +658,9 @@ public class DownloadActivity extends Activity implements Dock.Host {
         card.addView(subTv);
 
         if (active) {
-            boolean apkFile = it.name != null
-                    && it.name.toLowerCase(java.util.Locale.ROOT).endsWith(".apk");
-            if (apkFile) {
-                int pct = it.total > 0 ? (int) (it.done * 100 / it.total) : 0;
+            if (it.total > 0) {
+                int pct = (int) (it.done * 100 / it.total);
+                if (pct > 99) pct = 99;
                 ProgressBar pb = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
                 pb.setMax(100);
                 pb.setProgress(pct);
@@ -671,15 +672,22 @@ public class DownloadActivity extends Activity implements Dock.Host {
                 card.addView(pb, plp);
                 String sp = it.speed > 0 ? formatSpeed(it.speed) : "0 KB/s";
                 String eta = it.etaSec >= 0 ? ("  剩余 " + formatEta(it.etaSec)) : "  剩余 计算中";
-                String sizeTxt = it.done > 0
-                        ? "  " + size(it.done) + " / " + (it.total > 0 ? size(it.total) : "?") : "";
+                String sizeTxt = "  " + size(it.done) + " / " + size(it.total);
                 TextView row = tv(pct + "%" + sizeTxt + "  " + sp + eta, 12, SUB, false);
                 row.setFontFeatureSettings("tnum");
                 row.setPadding(0, dp(5), 0, 0);
                 card.addView(row);
             } else {
-                TextView row = tv("下载中", 12, SUB, false);
-                row.setPadding(0, dp(6), 0, 0);
+                // 有些下载在拿到响应头之前还不知道总大小，先显示连续进度动画。
+                ProgressBar pb = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+                pb.setIndeterminate(true);
+                try { pb.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(ACC)); } catch (Exception ignore) {}
+                LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, dp(6));
+                plp.topMargin = dp(9);
+                card.addView(pb, plp);
+                TextView row = tv("下载中 · 正在获取文件大小", 12, SUB, false);
+                row.setPadding(0, dp(5), 0, 0);
                 card.addView(row);
             }
         } else if (failedRow) {
@@ -692,6 +700,11 @@ public class DownloadActivity extends Activity implements Dock.Host {
         // 点击卡片：进入对应项目详情（没有仓库信息时才退回原来的“打开/安装文件”行为）
         card.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
+                if (it.module != null && it.module.id != null && !it.module.id.isEmpty()) {
+                    RootModuleDetailActivity.open(DownloadActivity.this, it.module);
+                    overridePendingTransition(0, 0);
+                    return;
+                }
                 String repo = it.repo == null ? "" : it.repo.trim();
                 if (repo.indexOf('/') > 0) {
                     Nav.enterForward = true;

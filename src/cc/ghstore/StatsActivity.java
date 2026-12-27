@@ -28,7 +28,18 @@ public class StatsActivity extends Activity {
     final Handler ui = new Handler(Looper.getMainLooper());
     boolean loading;
 
-    EditText urlEdit, tokenEdit;
+    EditText urlEdit, tokenEdit, userSearch;
+    JSONArray allUsers = new JSONArray();
+    boolean usersExpanded = false;
+    int usersTotal = 0;
+    boolean usersHasMore = false;
+    String usersQuery = "";
+    int usersGen = 0;
+    static final int USERS_FOLD = 8;
+    static final int USERS_PAGE = 50;
+    final Runnable userSearchTick = new Runnable() {
+        public void run() { loadUsersPage(userSearch == null ? "" : userSearch.getText().toString().trim(), 0, true); }
+    };
     TextView ownCode, ownMeta, statePill, privPill;
     TextView todayVal, weekVal, totalVal, daysVal;
     LinearLayout chartBox, usersBox, cfgBody;
@@ -37,6 +48,7 @@ public class StatsActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        if (!Backend.canEnterAdmin(this)) { finish(); return; }
         p = Palette.of(this);
         CARD = p.card; LINE = p.line; TXT = p.text; SUB = p.sub; DIM = p.dim;
         ACC = p.accent; OK = p.ok; ERR = p.err;
@@ -230,6 +242,21 @@ public class StatsActivity extends Activity {
         usersHint = tv("等待后台数据…", 11, DIM, false);
         usersHint.setPadding(0, dp(6), 0, dp(6));
         users.addView(usersHint);
+        userSearch = input("搜索用户编码 / GitHub / 权限 / 备注");
+        LinearLayout.LayoutParams uslp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        uslp.topMargin = dp(5);
+        uslp.bottomMargin = dp(6);
+        users.addView(userSearch, uslp);
+        userSearch.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int st, int c, int a) {}
+            public void onTextChanged(CharSequence s, int st, int b, int c) {}
+            public void afterTextChanged(android.text.Editable e) {
+                usersExpanded = false;
+                ui.removeCallbacks(userSearchTick);
+                ui.postDelayed(userSearchTick, 350);
+            }
+        });
         usersBox = new LinearLayout(this);
         usersBox.setOrientation(LinearLayout.VERTICAL);
         users.addView(usersBox);
@@ -270,6 +297,29 @@ public class StatsActivity extends Activity {
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         slp.topMargin = dp(10);
         cfgBody.addView(save, slp);
+        TextView rebind = miniBtn("重新绑定此设备");
+        rebind.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                new Thread(new Runnable() {
+                    public void run() {
+                        String err = null;
+                        try { Backend.adminRebind(StatsActivity.this, 3500); }
+                        catch (Exception e) { err = e.getMessage() == null ? "重新绑定失败" : e.getMessage(); }
+                        final String fe = err;
+                        ui.post(new Runnable() {
+                            public void run() {
+                                toast(fe == null ? "当前设备已重新绑定" : "重新绑定失败：" + fe);
+                                refreshAll();
+                            }
+                        });
+                    }
+                }).start();
+            }
+        });
+        LinearLayout.LayoutParams rbl = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        rbl.topMargin = dp(8);
+        cfgBody.addView(rebind, rbl);
         cfg.addView(cfgBody);
         final boolean missing = Prefs.adminToken(this).isEmpty();
         cfgBody.setVisibility(missing ? View.VISIBLE : View.GONE);
@@ -277,7 +327,7 @@ public class StatsActivity extends Activity {
         cfgToggle.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 boolean show = cfgBody.getVisibility() != View.VISIBLE;
-                cfgBody.setVisibility(show ? View.VISIBLE : View.GONE);
+                UiAnim.toggle(cfgBody, show);
                 cfgToggle.setText(show ? "收起" : "展开");
             }
         });
@@ -292,7 +342,7 @@ public class StatsActivity extends Activity {
         foot.setPadding(0, dp(22), 0, 0);
         root.addView(foot);
 
-        ScrollView sv = new ScrollView(this);
+        ScrollView sv = new NoScrollView(this);
         sv.setVerticalScrollBarEnabled(false);
         sv.setBackground(Glass.bg(this));
         sv.addView(root, new ScrollView.LayoutParams(
@@ -331,6 +381,12 @@ public class StatsActivity extends Activity {
     }
 
     void toast(String s) { android.widget.Toast.makeText(this, s, android.widget.Toast.LENGTH_SHORT).show(); }
+
+    int privRank(String priv) {
+        if ("admin".equals(priv)) return 0;
+        if ("vip".equals(priv)) return 1;
+        return 2;
+    }
 
     String privLabel(String priv) {
         if ("vip".equals(priv)) return "VIP";
@@ -420,48 +476,105 @@ public class StatsActivity extends Activity {
     }
 
     void paintUsers(JSONArray arr) {
+        allUsers = arr == null ? new JSONArray() : arr;
+        renderUsers();
+    }
+
+    void renderUsers() {
         usersBox.removeAllViews();
-        if (arr == null) return;
-        usersHint.setText("共 " + arr.length() + " 个设备 · 拉黑 / 特权 / 改码均立即生效");
-        if (arr.length() == 0) {
-            usersBox.addView(tv("暂无用户，等待设备上报心跳", 12, DIM, false));
+        String q = userSearch == null ? "" : userSearch.getText().toString().trim().toLowerCase(Locale.ROOT);
+        java.util.List<JSONObject> rows = new java.util.ArrayList<JSONObject>();
+        for (int i = 0; i < allUsers.length(); i++) {
+            JSONObject u = allUsers.optJSONObject(i);
+            if (u == null) continue;
+            String hay = (u.optString("code", "") + " " + u.optString("github_login", "") + " "
+                    + u.optString("privilege", "") + " " + privLabel(u.optString("privilege", "normal"))
+                    + " " + u.optString("note", "")).toLowerCase(Locale.ROOT);
+            if (q.isEmpty() || hay.contains(q)) rows.add(u);
+        }
+        java.util.Collections.sort(rows, new java.util.Comparator<JSONObject>() {
+            public int compare(JSONObject a, JSONObject b) {
+                int ra = privRank(a.optString("privilege", "normal"));
+                int rb = privRank(b.optString("privilege", "normal"));
+                if (ra != rb) return ra - rb;
+                long ta = timeMs(a, "last_seen"), tb = timeMs(b, "last_seen");
+                if (ta != tb) return ta > tb ? -1 : 1;
+                return a.optString("code", "").compareTo(b.optString("code", ""));
+            }
+        });
+        if (q.isEmpty()) usersHint.setText("已加载 " + allUsers.length() + " / " + usersTotal + " 个账号 · 按管理 / VIP / 普通排序");
+        else usersHint.setText("找到 " + rows.size() + " 个匹配账号");
+        if (rows.isEmpty()) {
+            usersBox.addView(tv(q.isEmpty() ? "暂无用户，等待设备上报心跳" : "没有匹配的用户", 12, DIM, false));
             return;
         }
-        for (int i = 0; i < arr.length(); i++) {
-            final JSONObject u = arr.optJSONObject(i);
-            if (u == null) continue;
-            final String code = u.optString("code", "");
-            final String priv = u.optString("privilege", "normal");
-            final boolean banned = bool(u, "banned");
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.VERTICAL);
-            row.setPadding(dp(12), dp(10), dp(12), dp(10));
-            row.setBackground(Glass.make(this, p.bg, LINE, 13, false));
-            LinearLayout top = new LinearLayout(this);
-            top.setOrientation(LinearLayout.HORIZONTAL);
-            top.setGravity(Gravity.CENTER_VERTICAL);
-            TextView c = tv(code, 13, TXT, true);
-            c.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-            top.addView(c, new LinearLayout.LayoutParams(0,
-                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-            top.addView(pill(banned ? "已拉黑" : privLabel(priv), banned ? ERR : privColor(priv)));
-            row.addView(top);
-            TextView meta = tv("在线 " + u.optInt("days_online", 0) + " 天  ·  "
-                    + timeText(u.optLong("last_seen", 0)) + "  ·  " + u.optString("app_version", "—"),
-                    10, DIM, false);
-            meta.setPadding(0, dp(5), 0, dp(7));
-            row.addView(meta);
-            LinearLayout actions = new LinearLayout(this);
-            actions.setOrientation(LinearLayout.HORIZONTAL);
+        int limit = usersExpanded ? rows.size() : Math.min(rows.size(), USERS_FOLD);
+        for (int i = 0; i < limit; i++) addUserRow(rows.get(i));
+        if (rows.size() > USERS_FOLD) {
+            TextView more = miniBtn(usersExpanded ? "收起账号列表" : "展开其余 " + (rows.size() - USERS_FOLD) + " 个账号");
+            more.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) { usersExpanded = !usersExpanded; renderUsers(); }
+            });
+            LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            mlp.topMargin = dp(8);
+            usersBox.addView(more, mlp);
+        }
+        if (usersHasMore && (q.isEmpty() || usersQuery.equalsIgnoreCase(q))) {
+            TextView pageMore = miniBtn("从后台加载更多账号");
+            final String fq = usersQuery;
+            pageMore.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) { loadUsersPage(fq, allUsers.length(), false); }
+            });
+            LinearLayout.LayoutParams pmlp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            pmlp.topMargin = dp(8);
+            usersBox.addView(pageMore, pmlp);
+        }
+    }
+
+    void addUserRow(final JSONObject u) {
+        final String code = u.optString("code", "");
+        final String priv = u.optString("privilege", "normal");
+        final boolean banned = bool(u, "banned");
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setPadding(dp(12), dp(10), dp(12), dp(10));
+        row.setBackground(Glass.make(this, p.bg, LINE, 13, false));
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        TextView c = tv(code, 13, TXT, true);
+        c.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        top.addView(c, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        top.addView(pill(banned ? "已拉黑" : privLabel(priv), banned ? ERR : privColor(priv)));
+        row.addView(top);
+        String gh = u.optString("github_login", "");
+        TextView meta = tv("在线 " + u.optInt("days_online", 0) + " 天  ·  "
+                + timeText(timeMs(u, "last_seen")) + "  ·  " + u.optString("app_version", "—")
+                + (gh.isEmpty() ? "" : "  ·  @" + gh), 10, DIM, false);
+        meta.setPadding(0, dp(5), 0, dp(7));
+        row.addView(meta);
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        if (!"admin".equals(priv) || banned) {
             TextView ban = miniBtn(banned ? "解除" : "拉黑");
             ban.setOnClickListener(new View.OnClickListener() {
-                public void onClick(View v) { updateUser(code, true, !banned, false, null, null); }
+                public void onClick(View v) {
+                    confirmBan(code, !banned);
+                }
             });
             actions.addView(ban);
+        } else {
+            TextView protectedTag = pill("管理员不可拉黑", DIM);
+            actions.addView(protectedTag);
+        }
+        if (!"admin".equals(priv)) {
             TextView privilege = miniBtn("特权");
             privilege.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) {
-                    String next = "normal".equals(priv) ? "vip" : ("vip".equals(priv) ? "admin" : "normal");
+                    String next = "normal".equals(priv) ? "vip" : "normal";
                     updateUser(code, false, false, true, next, null);
                 }
             });
@@ -469,20 +582,20 @@ public class StatsActivity extends Activity {
                     LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
             l.leftMargin = dp(6);
             actions.addView(privilege, l);
-            TextView codeBtn = miniBtn("改码");
-            codeBtn.setOnClickListener(new View.OnClickListener() {
-                public void onClick(View v) { promptCode(code); }
-            });
-            l = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            l.leftMargin = dp(6);
-            actions.addView(codeBtn, l);
-            row.addView(actions);
-            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            rlp.topMargin = dp(7);
-            usersBox.addView(row, rlp);
         }
+        TextView codeBtn = miniBtn("改码");
+        codeBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { promptCode(code); }
+        });
+        LinearLayout.LayoutParams codeLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        codeLp.leftMargin = dp(6);
+        actions.addView(codeBtn, codeLp);
+        row.addView(actions);
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        rlp.topMargin = dp(7);
+        usersBox.addView(row, rlp);
     }
 
     boolean bool(JSONObject o, String key) {
@@ -516,23 +629,22 @@ public class StatsActivity extends Activity {
         loading = true;
         styleMetricSpacing((LinearLayout) todayVal.getParent().getParent());
         styleMetricSpacing((LinearLayout) totalVal.getParent().getParent());
-        final boolean hasToken = !Prefs.adminToken(this).isEmpty();
         final boolean hasBase = !Backend.base(this).isEmpty();
+        final boolean canAdmin = Backend.canEnterAdmin(this);
         new Thread(new Runnable() {
             public void run() {
-                JSONObject beat = null, stats = null;
-                JSONArray users = null;
+                JSONObject beat = null, stats = null, userPage = null;
                 String err = null;
                 try {
                     if (hasBase) beat = Backend.heartbeat(StatsActivity.this, 2500);
                 } catch (Exception e) { err = e.getMessage() == null ? "后台未连接" : e.getMessage(); }
                 try {
-                    if (hasBase && hasToken) {
+                    if (hasBase && canAdmin) {
                         stats = Backend.adminStats(StatsActivity.this, 3500);
-                        users = Backend.adminUsers(StatsActivity.this, "", 3500);
+                        userPage = Backend.adminUsersPage(StatsActivity.this, "", 0, USERS_PAGE, 3500);
                     }
                 } catch (Exception e) { err = e.getMessage() == null ? "管理接口失败" : e.getMessage(); }
-                final JSONObject fb = beat, fs = stats; final JSONArray fu = users; final String fe = err;
+                final JSONObject fb = beat, fs = stats, fp = userPage; final String fe = err;
                 ui.post(new Runnable() {
                     public void run() {
                         loading = false;
@@ -542,14 +654,166 @@ public class StatsActivity extends Activity {
                         if (fs == null) {
                             todayVal.setText("—"); weekVal.setText("—");
                         }
-                        if (fu != null) paintUsers(fu);
+                        if (fp != null) {
+                            usersTotal = fp.optInt("total", 0);
+                            usersHasMore = fp.optInt("offset", 0) + fp.optInt("limit", 0) < usersTotal;
+                            usersQuery = "";
+                            paintUsers(fp.optJSONArray("users") == null ? new JSONArray() : fp.optJSONArray("users"));
+                        }
                         if (!hasBase) usersHint.setText("CloudBase 地址为空，请检查连接设置。");
-                        else if (!hasToken) usersHint.setText("需要 CloudBase API Key 才能加载用户列表。");
+                        else if (!canAdmin) usersHint.setText("需要主管理员 GitHub 登录才能加载用户列表。");
                         else if (fe != null) usersHint.setText("加载失败：" + fe);
                     }
                 });
             }
         }).start();
+    }
+
+    void loadUsersPage(final String q, final int offset, final boolean reset) {
+        final int gen = ++usersGen;
+        new Thread(new Runnable() {
+            public void run() {
+                String err = null; JSONObject page = null;
+                try { page = Backend.adminUsersPage(StatsActivity.this, q, offset, USERS_PAGE, 3500); }
+                catch (Exception e) { err = e.getMessage() == null ? "加载失败" : e.getMessage(); }
+                final JSONObject fp = page; final String fe = err;
+                ui.post(new Runnable() {
+                    public void run() {
+                        if (isFinishing() || isDestroyed() || gen != usersGen) return;
+                        if (fe != null) { usersHint.setText("加载失败：" + fe); return; }
+                        if (reset) allUsers = new JSONArray();
+                        JSONArray got = fp == null ? null : fp.optJSONArray("users");
+                        java.util.HashMap<String, JSONObject> map = new java.util.LinkedHashMap<String, JSONObject>();
+                        for (int i = 0; i < allUsers.length(); i++) {
+                            JSONObject o = allUsers.optJSONObject(i);
+                            if (o != null) map.put(o.optString("code", ""), o);
+                        }
+                        if (got != null) for (int i = 0; i < got.length(); i++) {
+                            JSONObject o = got.optJSONObject(i);
+                            if (o != null) map.put(o.optString("code", ""), o);
+                        }
+                        allUsers = new JSONArray(map.values());
+                        usersTotal = fp == null ? allUsers.length() : fp.optInt("total", allUsers.length());
+                        usersHasMore = allUsers.length() < usersTotal;
+                        usersQuery = q;
+                        paintUsers(allUsers);
+                    }
+                });
+            }
+        }).start();
+    }
+
+    void confirmBan(final String code, final boolean ban) {
+        toast("正在检查关联账号…");
+        new Thread(new Runnable() {
+            public void run() {
+                int count = 1; String err = null;
+                try {
+                    JSONObject o = Backend.adminImpact(StatsActivity.this, code, 3500);
+                    count = o.optInt("count", 1);
+                } catch (Exception e) { err = e.getMessage() == null ? "检查失败" : e.getMessage(); }
+                final int fc = count; final String fe = err;
+                ui.post(new Runnable() {
+                    public void run() {
+                        if (fe != null) toast("检查关联账号失败：" + fe);
+                        else showBanDialog(code, ban, fc);
+                    }
+                });
+            }
+        }).start();
+    }
+
+    void showBanDialog(final String code, final boolean ban, final int impactCount) {
+        final android.app.Dialog d = new android.app.Dialog(this);
+        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        android.widget.FrameLayout wrap = new android.widget.FrameLayout(this);
+        wrap.setPadding(dp(18), dp(18), dp(18), dp(18));
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(22), dp(20), dp(22), dp(18));
+        panel.setBackground(Glass.make(this, CARD, LINE, 26, true));
+        wrap.addView(panel, new android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        TextView icon = tv("!", 20, ERR, true);
+        icon.setGravity(Gravity.CENTER);
+        icon.setBackground(Glass.make(this, 0x22E5484D, 0x44E5484D, 999, false));
+        head.addView(icon, new LinearLayout.LayoutParams(dp(42), dp(42)));
+        LinearLayout titleBox = new LinearLayout(this);
+        titleBox.setOrientation(LinearLayout.VERTICAL);
+        titleBox.setPadding(dp(12), 0, 0, 0);
+        titleBox.addView(tv(ban ? "拉黑账号" : "解除拉黑", 17, TXT, true));
+        titleBox.addView(tv(ban ? "限制设备使用代码货架" : "恢复设备使用", 11, DIM, false));
+        head.addView(titleBox, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        TextView close = tv("✕", 15, SUB, false);
+        close.setPadding(dp(8), dp(4), dp(2), dp(4));
+        head.addView(close);
+        panel.addView(head);
+
+        TextView msg = tv("将影响 " + impactCount + " 个关联账号", 14, TXT, true);
+        msg.setPadding(0, dp(18), 0, 0);
+        panel.addView(msg);
+        LinearLayout codeBox = new LinearLayout(this);
+        codeBox.setOrientation(LinearLayout.VERTICAL);
+        codeBox.setPadding(dp(14), dp(11), dp(14), dp(11));
+        codeBox.setBackground(Glass.make(this, p.bg, LINE, 14, false));
+        codeBox.addView(tv("设备编码", 10, DIM, false));
+        TextView codeTv = tv(code, 17, TXT, true);
+        codeTv.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        codeTv.setPadding(0, dp(4), 0, 0);
+        codeBox.addView(codeTv);
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        clp.topMargin = dp(12);
+        panel.addView(codeBox, clp);
+        TextView warn = tv(ban ? "拉黑后关联设备下次打开软件会直接进入停用页面，无法继续使用。" : "解除后这些关联设备会恢复正常使用。", 12, SUB, false);
+        warn.setLineSpacing(0, 1.35f);
+        warn.setPadding(0, dp(12), 0, dp(18));
+        panel.addView(warn);
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        TextView cancel = miniBtn("取消");
+        actions.addView(cancel, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        TextView ok = tv(ban ? "确认拉黑" : "确认解除", 12, 0xFFFFFFFF, true);
+        ok.setGravity(Gravity.CENTER);
+        ok.setPadding(dp(14), dp(9), dp(14), dp(9));
+        ok.setBackground(Glass.make(this, 0xFFC83C3C, 0, 14, false));
+        PressFx.attach(ok);
+        LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        olp.leftMargin = dp(10);
+        actions.addView(ok, olp);
+        panel.addView(actions);
+
+        cancel.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { Motion.dialogOut(d, panel, null); }
+        });
+        close.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { Motion.dialogOut(d, panel, null); }
+        });
+        ok.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                Motion.dialogOut(d, panel, new Runnable() {
+                    public void run() { updateUser(code, true, ban, false, null, null); }
+                });
+            }
+        });
+        d.setContentView(wrap);
+        d.show();
+        android.view.Window w = d.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0x00000000));
+            w.setLayout((int) (getResources().getDisplayMetrics().widthPixels * 0.90f),
+                    LinearLayout.LayoutParams.WRAP_CONTENT);
+        }
+        Motion.dialogIn(d, panel);
     }
 
     void updateUser(final String code, final boolean hasBanned, final boolean banned,
@@ -564,7 +828,7 @@ public class StatsActivity extends Activity {
                 final String fe = err;
                 ui.post(new Runnable() {
                     public void run() {
-                        if (fe != null) toast("修改失败：" + fe);
+                        if (fe != null) toast("cannot_ban_admin".equals(fe) ? "管理员账号不可拉黑" : "修改失败：" + fe);
                         refreshAll();
                     }
                 });

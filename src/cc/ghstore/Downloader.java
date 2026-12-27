@@ -35,6 +35,8 @@ public class Downloader {
 
     static final java.util.concurrent.ConcurrentHashMap<String, Boolean> CANCEL_START =
             new java.util.concurrent.ConcurrentHashMap<String, Boolean>();
+    static final java.util.Set<String> PICKING =
+            java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<String, Boolean>());
 
     /** 取消某仓库正在测速待入队或正在进行的下载。 */
     public static void cancel(Context c, String repo) {
@@ -115,8 +117,9 @@ public class Downloader {
                 try {
                     if (manual >= 0 && manual < Net.DL_NAMES.length) {
                         ch = manual;
-                    } else if (a.url != null && a.url.startsWith("https://raw.githubusercontent.com/")) {
-                        // raw APK 走代理容易拿到错误页，自动模式直连
+                    } else if (a.url != null && (a.url.startsWith("https://raw.githubusercontent.com/")
+                            || a.url.startsWith("https://github.com/"))) {
+                        // GitHub 原始文件/Release 资产走代理容易拿到错误页，自动模式直连
                         ch = 0;
                     } else {
                         ch = Net.fastestChannel(a.url);
@@ -163,38 +166,50 @@ public class Downloader {
     }
 
     public static void pick(final Activity act, final String repo, final OnPick cb) {
-        String cached = Prefs.relsGet(act, repo);
-        if (cached != null) {
-            try {
-                List<Gh.Release> rels = Gh.ensureDownloadable(Gh.parseReleases(cached), repo);
-                show(act, repo, rels, cb, null);
-                return;
-            } catch (Exception ignore) {
-            }
-        }
-        Toast.makeText(act, "正在获取版本列表…", Toast.LENGTH_SHORT).show();
+        pick(act, repo, cb, null);
+    }
+
+    public static void pick(final Activity act, final String repo, final OnPick cb, final Runnable onDismiss) {
+        if (repo == null || repo.isEmpty() || !PICKING.add(repo)) return;
+        // 下载时强制检查最新 Release；缓存的旧版本只作为网络失败时的兜底。
+        final String cached = Prefs.relsGet(act, repo);
+        Toast.makeText(act, "正在获取最新版本…", Toast.LENGTH_SHORT).show();
         final Handler ui = new Handler(Looper.getMainLooper());
         new Thread(new Runnable() {
             public void run() {
                 List<Gh.Release> rels = null;
                 String err = null;
                 try {
-                    rels = Gh.releases(act, repo, 10);
+                    rels = Gh.releasesFresh(act, repo, 10);
+                    Gh.fillMissingSizes(rels);
                 } catch (Exception e) {
                     err = e.getMessage() == null ? "获取失败" : e.getMessage();
                 }
                 final List<Gh.Release> r2 = rels;
                 final String e2 = err;
+                final String cache = cached;
                 ui.post(new Runnable() {
                     public void run() {
-                        if (act.isFinishing()) return;
-                        if (r2 == null) {
-                            // 网络失败也给源码包兜底，永远有可下载项
-                            List<Gh.Release> fallback = Gh.ensureDownloadable(new ArrayList<Gh.Release>(), repo);
-                            show(act, repo, fallback, cb, e2 + "  已提供源码包下载");
+                        if (act.isFinishing()) { PICKING.remove(repo); return; }
+                        if (r2 != null) {
+                            show(act, repo, r2, cb, null, onDismiss);
                             return;
                         }
-                        show(act, repo, r2, cb, null);
+                        if (cache != null) {
+                            try {
+                                List<Gh.Release> old = Gh.ensureDownloadable(
+                                        Gh.parseReleases(cache), repo);
+                                Gh.fillMissingSizes(old);
+                                if (old != null && !old.isEmpty()) {
+                                    show(act, repo, old, cb, "网络失败，显示本地缓存版本", onDismiss);
+                                    return;
+                                }
+                            } catch (Exception ignore) {}
+                        }
+                        List<Gh.Release> fallback = Gh.ensureDownloadable(
+                                new ArrayList<Gh.Release>(), repo);
+                        Gh.fillMissingSizes(fallback);
+                        show(act, repo, fallback, cb, e2 + "  已提供源码包下载", onDismiss);
                     }
                 });
             }
@@ -202,7 +217,7 @@ public class Downloader {
     }
 
     static void show(final Activity act, String repo, List<Gh.Release> rels,
-                     final OnPick cb, String note) {
+                     final OnPick cb, String note, final Runnable onDismiss) {
         final android.app.Dialog[] ref = new android.app.Dialog[1];
         final Palette p = Palette.of(act);
 
@@ -308,7 +323,7 @@ public class Downloader {
             shown++;
         }
 
-        ScrollView sv = new ScrollView(act);
+        ScrollView sv = new NoScrollView(act);
         sv.setVerticalScrollBarEnabled(false);
         sv.addView(box, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -320,6 +335,12 @@ public class Downloader {
         dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
         dlg.setContentView(panel);
         dlg.setCanceledOnTouchOutside(true);
+        dlg.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
+            public void onDismiss(android.content.DialogInterface dialog) {
+                PICKING.remove(repo);
+                if (onDismiss != null) onDismiss.run();
+            }
+        });
         ref[0] = dlg;
         dlg.show();
         Motion.dialogIn(dlg, panel);

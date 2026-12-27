@@ -24,7 +24,7 @@ public class WebTokenActivity extends Activity {
         Palette p = Palette.of(this);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(p.bg);
+        root.setBackground(Glass.bg(this));
         root.setFitsSystemWindows(false);
 
         FrameLayout top = new FrameLayout(this);
@@ -55,6 +55,8 @@ public class WebTokenActivity extends Activity {
         root.addView(top);
 
         web = new WebView(this);
+        web.setVerticalScrollBarEnabled(false);
+        web.setHorizontalScrollBarEnabled(false);
         WebSettings ws = web.getSettings();
         ws.setJavaScriptEnabled(true);
         ws.setDomStorageEnabled(true);

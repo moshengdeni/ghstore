@@ -81,7 +81,7 @@ public class DonateActivity extends Activity {
         top.addView(title, tlp);
         root.addView(top);
 
-        ScrollView sv = new ScrollView(this);
+        ScrollView sv = new NoScrollView(this);
         sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);

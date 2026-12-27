@@ -69,7 +69,7 @@ public class InstalledResultsActivity extends Activity {
             public void onClick(View v) { finish(); }
         });
         top.addView(back);
-        top.addView(tv("检测项目更新（测试版）", 18, TXT, true), new LinearLayout.LayoutParams(
+        top.addView(tv("检测项目更新", 18, TXT, true), new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         TextView refresh = tv("重新识别", 13, ACC, true);
         refresh.setPadding(dp(10), dp(6), dp(6), dp(6));
@@ -84,7 +84,7 @@ public class InstalledResultsActivity extends Activity {
         statusView.setPadding(dp(16), 0, dp(16), dp(8));
         root.addView(statusView);
 
-        ScrollView sv = new ScrollView(this);
+        ScrollView sv = new NoScrollView(this);
         sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
         listBox = new LinearLayout(this);
         listBox.setOrientation(LinearLayout.VERTICAL);

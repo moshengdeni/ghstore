@@ -56,7 +56,7 @@ public class ApkInspectActivity extends Activity {
         top.addView(tv("APK 检查", 18, TXT, true));
         root.addView(top);
 
-        ScrollView sv = new ScrollView(this);
+        ScrollView sv = new NoScrollView(this);
         sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);

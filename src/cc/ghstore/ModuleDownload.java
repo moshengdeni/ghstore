@@ -102,6 +102,7 @@ public final class ModuleDownload {
                 new Downloader.StartCb() {
                     public void onStart(long id, int channel) {
                         Prefs.putRootDl(act, RootModule.key(m), id, file(act, m).getAbsolutePath());
+                        Prefs.putDownloadModule(act, id, m.toJson().toString());
                         if (cb != null) cb.onStart(id, channel);
                     }
                     public void onErr(String msg) {

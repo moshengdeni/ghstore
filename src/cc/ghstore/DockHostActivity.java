@@ -60,11 +60,11 @@ public class DockHostActivity extends ActivityGroup {
         FrameLayout shell = new FrameLayout(this);
         hostInner = new FrameLayout(this);
         FrameLayout inner = hostInner;
-        inner.setBackground(Glass.bg(this));
+        inner.setBackground(Glass.hostBg(this, "home"));
         shell.addView(inner, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         viewport = new FrameLayout(this);
-        viewport.setClipChildren(true);
+        viewport.setClipChildren(false);
         inner.addView(viewport, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         Bars.full(this, inner);
@@ -118,7 +118,7 @@ public class DockHostActivity extends ActivityGroup {
         } catch (Exception ignore) {
         }
         if (hostInner != null) {
-            hostInner.setBackground(Glass.bg(this));
+            hostInner.setBackground(Glass.hostBg(this, "home"));
             // 重新挂接系统栏内边距监听并重新派发 insets，确保顶部安全区域始终生效
             Bars.full(this, hostInner);
         }

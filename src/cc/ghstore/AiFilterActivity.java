@@ -84,8 +84,7 @@ public class AiFilterActivity extends Activity {
         top.addView(back);
         LinearLayout titles = new LinearLayout(this);
         titles.setOrientation(LinearLayout.VERTICAL);
-        titles.addView(tv("AI 筛选", 17, TXT, true));
-        titles.addView(tv("用自然语言描述需求，帮你在 GitHub 找项目", 11, DIM, false));
+        titles.addView(tv("AI 搜索", 17, TXT, true));
         top.addView(titles, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         TextView clear = tv("新对话", 12, SUB, false);
         clear.setPadding(dp(12), dp(7), dp(12), dp(7));
@@ -102,7 +101,7 @@ public class AiFilterActivity extends Activity {
         top.addView(clear);
         root.addView(top);
 
-        scroll = new ScrollView(this);
+        scroll = new NoScrollView(this);
         scroll.setFillViewport(true);
         scroll.setVerticalScrollBarEnabled(false);
         msgBox = new LinearLayout(this);

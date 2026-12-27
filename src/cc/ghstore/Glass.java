@@ -14,8 +14,12 @@ import android.graphics.Shader;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.Bitmap;
+import android.view.View;
+import android.view.ViewParent;
+import android.view.ViewTreeObserver;
 
-/** 圆角背景工厂：亮/暗平面色；毛玻璃开关开启后为磨砂卡片 + 柔色斑底板（随亮/暗适配）。 */
+/** 圆角背景工厂：亮/暗平面色；开启毛玻璃时只对卡片/底栏/弹窗应用磨砂材质，不模糊页面背景。 */
 public class Glass {
 
     public static GradientDrawable flat(int fill, int stroke, float radiusDp, float density) {
@@ -36,7 +40,7 @@ public class Glass {
         float d = c.getResources().getDisplayMetrics().density;
         radiusDp = Design.radius(radiusDp);
         if (fill == p.card) {
-            if (p.glass) return new FrostCard(radiusDp * d, d, stroke != 0, p.light);
+            if (p.glass) return new FrostCard(c, radiusDp * d, d, stroke != 0, p.light);
             if (big) return new SolidCard(radiusDp * d, d, fill, stroke, p.light);
         }
         // 毛玻璃模式下，其它颜色的按钮（强调色实心按钮、浅底按钮、透明描边按钮、星标等）
@@ -55,7 +59,7 @@ public class Glass {
     public static Drawable popupBg(Context c) {
         Palette p = Palette.of(c);
         float d = c.getResources().getDisplayMetrics().density;
-        if (p.glass) return new FrostCard(Design.radius(22) * d, d, true, p.light, true, true);
+        if (p.glass) return new FrostCard(c, Design.radius(22) * d, d, true, p.light, true, true);
         return make(c, p.card, p.line, 22, true);
     }
 
@@ -63,12 +67,23 @@ public class Glass {
     public static Drawable dockBg(Context c) {
         Palette p = Palette.of(c);
         float d = c.getResources().getDisplayMetrics().density;
-        if (p.glass) return new FrostCard(Design.radius(999) * d, d, true, p.light, true);
+        if (p.glass) return new FrostCard(c, Design.radius(999) * d, d, true, p.light, true);
         return make(c, p.card, p.line, 999, true);
+    }
+
+    /** 主容器整屏背景：主页背景只画在宿主上，页面内容保持透明，状态栏不再出现分层。 */
+    public static Drawable hostBg(Context c, String pageKey) {
+        Drawable custom = Bg.customForKey(c, pageKey);
+        if (custom != null) return custom;
+        Palette p = Palette.of(c);
+        if (p.glass) return new FrostBackdrop(p);
+        return new ColorDrawable(p.bg);
     }
 
     /** 页面背景：所有主题都与亮/暗普通模式一致（毛玻璃只改卡片材质，不改背景）。 */
     public static Drawable bg(Context c) {
+        Drawable custom = Bg.custom(c);
+        if (custom != null) return custom;
         Palette p = Palette.of(c);
         if (p.glass) return new FrostBackdrop(p);
         return new ColorDrawable(p.bg);
@@ -296,7 +311,7 @@ public class Glass {
                     new float[]{0f, 1f}, Shader.TileMode.CLAMP));
             // 按钮白色描边更细，减少毛玻璃下的亮边存在感
             edge.setStrokeWidth(Math.max(0.5f, density * 0.5f));
-            edge.setColor(light ? 0xA6FFFFFF : 0x73FFFFFF);
+            edge.setColor(light ? 0x33202428 : 0x73FFFFFF);
         }
 
         @Override
@@ -402,30 +417,70 @@ public class Glass {
 
     /**
      * 毛玻璃卡片（纯 Framework 下的视觉近似）：
-     * 柔和色团背景（约 20px 视觉模糊感）+ 10%~25% 不透明度渐变填充 +
+     * 柔和背景采样（自定义背景时仅在卡片范围内模糊）+ 半透明填充 +
      * 1.5dp 半透明白描边 + 圆角继承卡片半径（16~30dp）+ 底部柔和投影。
      */
     static class FrostCard extends Drawable {
+        final android.content.Context ctx;
         final float radius, density;
         final boolean stroke, light, strong, popup;
         final RectF r = new RectF();
         final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final Paint fallbackFill = new Paint(Paint.ANTI_ALIAS_FLAG);
         final Paint sheen = new Paint(Paint.ANTI_ALIAS_FLAG);
         final Paint edge = new Paint(Paint.ANTI_ALIAS_FLAG);
         final Paint shadow = new Paint(Paint.ANTI_ALIAS_FLAG);
         final Paint glow = new Paint(Paint.ANTI_ALIAS_FLAG);
         final Path clipPath = new Path();
+        View watched;
+        int watchedRelX = Integer.MIN_VALUE, watchedRelY = Integer.MIN_VALUE;
 
-        FrostCard(float radius, float density, boolean stroke, boolean light) {
-            this(radius, density, stroke, light, false);
+        View findBackdropAncestor(View view) {
+            ViewParent p = view.getParent();
+            while (p instanceof View) {
+                View pv = (View) p;
+                if (pv.getBackground() instanceof Bg.PageBg) return pv;
+                p = pv.getParent();
+            }
+            return null;
         }
 
-        FrostCard(float radius, float density, boolean stroke, boolean light, boolean strong) {
-            this(radius, density, stroke, light, strong, false);
+        /** 滚动/切页时卡片位置变化，必须重新采样背后背景；否则背景会停在首帧。 */
+        void watchPosition(final View view) {
+            if (watched == view) return;
+            watched = view;
+            final ViewTreeObserver vto = view.getViewTreeObserver();
+            vto.addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+                public boolean onPreDraw() {
+                    if (!view.isAttachedToWindow()) return true;
+                    try {
+                        View bgView = findBackdropAncestor(view);
+                        if (bgView != null) {
+                            int[] vl = new int[2], bl = new int[2];
+                            view.getLocationInWindow(vl); bgView.getLocationInWindow(bl);
+                            int rx = vl[0] - bl[0], ry = vl[1] - bl[1];
+                            if (rx != watchedRelX || ry != watchedRelY) {
+                                watchedRelX = rx; watchedRelY = ry;
+                                view.invalidate();
+                            }
+                        }
+                    } catch (Exception ignore) {}
+                    return true;
+                }
+            });
         }
 
-        FrostCard(float radius, float density, boolean stroke, boolean light,
+        FrostCard(android.content.Context c, float radius, float density, boolean stroke, boolean light) {
+            this(c, radius, density, stroke, light, false, false);
+        }
+
+        FrostCard(android.content.Context c, float radius, float density, boolean stroke, boolean light, boolean strong) {
+            this(c, radius, density, stroke, light, strong, false);
+        }
+
+        FrostCard(android.content.Context c, float radius, float density, boolean stroke, boolean light,
                   boolean strong, boolean popup) {
+            this.ctx = c;
             this.radius = radius;
             this.density = density;
             this.stroke = stroke;
@@ -442,20 +497,20 @@ public class Glass {
                 if (popup) {
                     // 弹窗：更少的透明度，接近不透明但仍带一层柔和玻璃质感
                     fill.setShader(new LinearGradient(0, b.top, 0, b.bottom,
-                            0xF2FFFFFF, 0xE6FFFFFF, Shader.TileMode.CLAMP));
+                            0xE6FFFFFF, 0xD9FFFFFF, Shader.TileMode.CLAMP));
                     sheen.setShader(new LinearGradient(b.left, b.top, b.right, b.top + b.height() * 0.55f,
                             0x14FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
                     edge.setColor(0x99FFFFFF);
                 } else if (strong) {
                     // dock：更高的不透明度，保证覆盖滚动内容时文字清楚
                     fill.setShader(new LinearGradient(0, b.top, 0, b.bottom,
-                            0xD9FFFFFF, 0xBFFFFFFF, Shader.TileMode.CLAMP));
+                            0xD9FFFFFF, 0xB8FFFFFF, Shader.TileMode.CLAMP));
                     sheen.setShader(new LinearGradient(b.left, b.top, b.right, b.top + b.height() * 0.55f,
                             0x18FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
                     edge.setColor(0x8CFFFFFF);
                 } else {
                     fill.setShader(new LinearGradient(0, b.top, 0, b.bottom,
-                            0x66FFFFFF, 0x4DFFFFFF, Shader.TileMode.CLAMP));
+                            0x9EFFFFFF, 0xB8FFFFFF, Shader.TileMode.CLAMP));
                     sheen.setShader(new LinearGradient(b.left, b.top, b.right, b.top + b.height() * 0.55f,
                             0x12FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
                     edge.setColor(0x66FFFFFF);
@@ -463,24 +518,28 @@ public class Glass {
             } else {
                 if (popup) {
                     fill.setShader(new LinearGradient(0, b.top, 0, b.bottom,
-                            0xE81B212B, 0xD9151A22, Shader.TileMode.CLAMP));
+                            0xD91B212B, 0xC0151A22, Shader.TileMode.CLAMP));
                     sheen.setShader(new LinearGradient(b.left, b.top, b.right, b.top + b.height() * 0.55f,
                             0x14FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
                     edge.setColor(0x80FFFFFF);
                 } else if (strong) {
                     fill.setShader(new LinearGradient(0, b.top, 0, b.bottom,
-                            0xB31B212B, 0x99151A22, Shader.TileMode.CLAMP));
+                            0xAD1B212B, 0x99151A22, Shader.TileMode.CLAMP));
                     sheen.setShader(new LinearGradient(b.left, b.top, b.right, b.top + b.height() * 0.55f,
                             0x12FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
                     edge.setColor(0x66FFFFFF);
                 } else {
                     fill.setShader(new LinearGradient(0, b.top, 0, b.bottom,
-                            0x33202833, 0x29171C26, Shader.TileMode.CLAMP));
+                            0x73141A22, 0x99141A22, Shader.TileMode.CLAMP));
                     sheen.setShader(new LinearGradient(b.left, b.top, b.right, b.top + b.height() * 0.55f,
                             0x0AFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
                     edge.setColor(0x3DFFFFFF);
                 }
             }
+            fallbackFill.setShader(new LinearGradient(0, b.top, 0, b.bottom,
+                    light ? new int[]{0xE6FFFFFF, 0xD9FFFFFF}
+                            : new int[]{0xE61B212B, 0xD9151A22},
+                    null, Shader.TileMode.CLAMP));
             // 顶部左上方柔光，制造上亮下暗的立体层次
             glow.setShader(new RadialGradient(b.left + b.width() * 0.22f, b.top + b.height() * 0.12f,
                     Math.max(1f, b.width() * 0.75f),
@@ -488,27 +547,69 @@ public class Glass {
                     new float[]{0f, 1f}, Shader.TileMode.CLAMP));
             if (popup) {
                 edge.setShader(new LinearGradient(b.left, b.top, b.right, b.bottom,
-                        light ? new int[]{0x99FFFFFF, 0x60FFFFFF, 0x30FFFFFF}
+                        light ? new int[]{0x33202328, 0x241F2328, 0x141F2328}
                                 : new int[]{0x80FFFFFF, 0x50FFFFFF, 0x28FFFFFF},
                         null, Shader.TileMode.CLAMP));
             } else if (strong) {
                 edge.setShader(new LinearGradient(b.left, b.top, b.right, b.bottom,
-                        light ? new int[]{0x80FFFFFF, 0x40FFFFFF, 0x1AFFFFFF}
+                        light ? new int[]{0x2E202428, 0x1F202428, 0x12202428}
                                 : new int[]{0x66FFFFFF, 0x34FFFFFF, 0x18FFFFFF},
                         null, Shader.TileMode.CLAMP));
             } else {
                 edge.setShader(new LinearGradient(b.left, b.top, b.right, b.bottom,
-                        light ? new int[]{0x4DFFFFFF, 0x26FFFFFF, 0x12FFFFFF}
-                                : new int[]{0x40FFFFFF, 0x24FFFFFF, 0x12FFFFFF},
+                        light ? new int[]{0x33202428, 0x221F2328, 0x131F2328}
+                                : new int[]{0x73FFFFFF, 0x4DFFFFFF, 0x26FFFFFF},
                         null, Shader.TileMode.CLAMP));
             }
             edge.setStrokeWidth(Math.max(1f, density * 0.8f)); // 更细的白边（约 0.8dp）
         }
 
+        boolean drawBackdrop(Canvas c) {
+            if (ctx == null) return false;
+            android.graphics.drawable.Drawable.Callback cb = getCallback();
+            if (!(cb instanceof View)) return false;
+            View view = (View) cb;
+            watchPosition(view);
+            View bgView = findBackdropAncestor(view);
+            if (bgView == null) return false;
+            String key = Bg.keyFor(ctx);
+            String uri = Prefs.bgUri(ctx, key);
+            if (uri == null || uri.isEmpty()) return false;
+            Bitmap bmp = Bg.load(ctx, uri, true);
+            if (bmp == null || bmp.isRecycled()) return false;
+            int[] vl = new int[2], bl = new int[2];
+            view.getLocationInWindow(vl); bgView.getLocationInWindow(bl);
+            float relX = vl[0] - bl[0], relY = vl[1] - bl[1];
+            float bw = bgView.getWidth(), bh = bgView.getHeight();
+            if (bw <= 0 || bh <= 0) return false;
+            float scale = Math.max(bw / bmp.getWidth(), bh / bmp.getHeight());
+            float dw = bmp.getWidth() * scale, dh = bmp.getHeight() * scale;
+            float left = (bw - dw) / 2f, top = (bh - dh) / 2f;
+            Bg.PageBg pageBg = (Bg.PageBg) bgView.getBackground();
+            Paint baseP = new Paint(); baseP.setColor(pageBg.baseColor);
+            Paint imgP = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+            imgP.setAlpha(255 * (100 - pageBg.transparency) / 100);
+            clipPath.reset(); clipPath.addRoundRect(r, radius, radius, Path.Direction.CW);
+            c.save();
+            c.clipPath(clipPath);
+            c.drawRect(r, baseP);
+            c.translate(-relX, -relY);
+            c.drawBitmap(bmp, null, new RectF(left, top, left + dw, top + dh), imgP);
+            c.restore();
+            return true;
+        }
+
         @Override
         public void draw(Canvas c) {
             if (r.isEmpty()) return;
-            c.drawRoundRect(r, radius, radius, fill);
+            boolean backdrop = drawBackdrop(c);
+            boolean custom = false;
+            if (ctx != null) {
+                String bk = Bg.keyFor(ctx);
+                custom = !bk.isEmpty() && !Prefs.bgUri(ctx, bk).isEmpty();
+            }
+            Paint body = (custom && !backdrop) ? fallbackFill : fill;
+            c.drawRoundRect(r, radius, radius, body);
             c.drawRoundRect(r, radius, radius, sheen);
             // 柔和投影与顶部柔光严格裁切到圆角内，避免亮色模式下方露直角
             clipPath.reset();

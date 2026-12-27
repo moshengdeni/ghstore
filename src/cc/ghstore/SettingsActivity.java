@@ -2,6 +2,11 @@ package cc.ghstore;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Dialog;
+import android.graphics.Outline;
+import android.graphics.drawable.ColorDrawable;
+import android.view.ViewOutlineProvider;
+import android.view.Window;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -46,7 +51,13 @@ public class SettingsActivity extends Activity implements Dock.Host {
     ScrollView sv;
     boolean linksOpen = false;
     boolean modelsOpen = false;
+    boolean bgOpen = false;
+    boolean animateInstFold = false;
+    String pendingBgKey = "";
+    static final int REQ_BG_IMAGE = 7912;
     String loginShown = "";
+    TextView deviceCodeView;
+    TextView deviceCopyBtn;
     static final String[] AI_MODELS = {
             "openai/gpt-4o-mini", "openai/gpt-4.1-mini",
             "meta/Llama-3.3-70B-Instruct", "deepseek-chat", "deepseek-reasoner", "custom"
@@ -131,7 +142,7 @@ public class SettingsActivity extends Activity implements Dock.Host {
         reloadPalette();
         buildUi();
         if (!Dock.isEmbedded(this)) Bars.applyIconFlags(this);
-        // 亮/暗、毛玻璃、强调色变化后立刻刷新其它已打开页面，不等切过去才刷新
+        // 亮/暗、强调色或背景变化后立刻刷新其它已打开页面，不等切过去才刷新
         ThemeSync.refreshOthers(this);
         if (sv != null) {
             final int fy = y;
@@ -187,7 +198,7 @@ public class SettingsActivity extends Activity implements Dock.Host {
         top.addView(title, tlp);
         root.addView(top);
 
-        sv = new ScrollView(this);
+        sv = new NoScrollView(this);
         sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
         box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -230,12 +241,11 @@ public class SettingsActivity extends Activity implements Dock.Host {
             accBadge.setTextColor(((logged ? OK : ERR) & 0x00FFFFFF) | 0xB3000000);
         }
         accCard.addView(row("账号", logged ? "@" + Prefs.ghUser(this) + "  ›" : "登录 GitHub  ›"));
-        accCard.addView(note("点此登录或管理账号；登录后收藏与 GitHub 星标同步，可在 Issue 下评论。"));
 
         // ---------- 已安装项目（独立卡片，仅手动选择；默认折叠识别结果） ----------
         LinearLayout installedCard = card();
-        header(installedCard, "检测项目更新", "测试版");
-        instStatus = tv("点击「手动选择」勾选应用开始识别", 12, SUB, false);
+        header(installedCard, "检测项目更新", "");
+        instStatus = tv("", 12, SUB, false);
         instStatus.setPadding(0, dp(4), 0, dp(4));
         installedCard.addView(instStatus);
 
@@ -316,8 +326,12 @@ public class SettingsActivity extends Activity implements Dock.Host {
                     instShowFound = true;
                 }
                 sortEnsureSelected();
+                animateInstFold = true;
                 if (instCache != null) renderInstalled(instCache, 0, 0);
-                else if (instListBox != null) instListBox.setVisibility(instExpanded ? View.VISIBLE : View.GONE);
+                else if (instListBox != null) {
+                    UiAnim.toggle(instListBox, instExpanded);
+                    animateInstFold = false;
+                }
             }
         });
         PressFx.attach(instToggle);
@@ -346,7 +360,6 @@ public class SettingsActivity extends Activity implements Dock.Host {
         ialp.topMargin = dp(Design.SPACE_8);
         ialp.gravity = Gravity.CENTER_HORIZONTAL;
         installedCard.addView(instAllUpdatesBtn, ialp);
-        installedCard.addView(note("测试版功能：点「自动选择」自动识别能找到 GitHub 项目的已安装应用；也可以点「手动选择」自行勾选。不会自动检测新应用或后台刷新。"));
 
         if (instCache == null) {
             instCache = loadInstCache();
@@ -403,6 +416,20 @@ public class SettingsActivity extends Activity implements Dock.Host {
             colors.addView(dot);
         }
         look.addView(colors);
+        LinearLayout bgRow = row("自定义背景", bgOpen ? "收起" : "展开");
+        final TextView bgState = bgRow.getChildCount() > 1 && bgRow.getChildAt(1) instanceof TextView
+                ? (TextView) bgRow.getChildAt(1) : null;
+        final LinearLayout bgPanel = buildBgPanel();
+        bgPanel.setVisibility(bgOpen ? View.VISIBLE : View.GONE);
+        bgRow.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                bgOpen = !bgOpen;
+                UiAnim.toggle(bgPanel, bgOpen);
+                if (bgState != null) bgState.setText(bgOpen ? "收起" : "展开");
+            }
+        });
+        look.addView(bgRow);
+        look.addView(bgPanel);
 
         // ---------- 开屏动画（独立卡片显示） ----------
         LinearLayout splashCard = card();
@@ -419,11 +446,7 @@ public class SettingsActivity extends Activity implements Dock.Host {
 
         // ---------- Token ----------
         LinearLayout tokenCard = card();
-        header(tokenCard, "GitHub Token", "可选");
-        TextView d = tv("匿名访问每小时 60 次请求，搜多了会提示配额用尽。填一个只读 Token 可提到 5000 次/小时；AI 翻译也复用这个 Token。需要收藏同步和评论请到页面底部“GitHub 账号”登录。",
-                11, SUB, false);
-        d.setPadding(0, dp(2), 0, dp(10));
-        tokenCard.addView(d);
+        header(tokenCard, "GitHub Token", "");
 
         tokenView = new EditText(this);
         tokenView.setHint("ghp_... 或 github_pat_...");
@@ -626,7 +649,7 @@ public class SettingsActivity extends Activity implements Dock.Host {
                     if (m.equals(Prefs.aiModel(SettingsActivity.this))) return;
                     Prefs.setAiModel(SettingsActivity.this, m);
                     modelsOpen = false;
-                    modelList.setVisibility(View.GONE);
+                    UiAnim.toggle(modelList, false);
                     modelHeader.setText("模型：" + modelLabel(m) + "  ▸");
                     for (int j = 0; j < modelList.getChildCount(); j++) {
                         View rv = modelList.getChildAt(j);
@@ -635,8 +658,8 @@ public class SettingsActivity extends Activity implements Dock.Host {
                             val.setText(AI_MODELS[j].equals(m) ? "● 已选" : "○");
                         }
                     }
-                    dsWrap.setVisibility(m.startsWith("deepseek") ? View.VISIBLE : View.GONE);
-                    customWrap.setVisibility("custom".equals(m) ? View.VISIBLE : View.GONE);
+                    UiAnim.toggle(dsWrap, m.startsWith("deepseek"));
+                    UiAnim.toggle(customWrap, "custom".equals(m));
                 }
             });
             modelList.addView(mrow);
@@ -645,7 +668,7 @@ public class SettingsActivity extends Activity implements Dock.Host {
         modelHeader.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 modelsOpen = !modelsOpen;
-                modelList.setVisibility(modelsOpen ? View.VISIBLE : View.GONE);
+                UiAnim.toggle(modelList, modelsOpen);
                 modelHeader.setText("模型：" + modelLabel(Prefs.aiModel(SettingsActivity.this))
                         + "  " + (modelsOpen ? "▾" : "▸"));
             }
@@ -671,7 +694,7 @@ public class SettingsActivity extends Activity implements Dock.Host {
         lk.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 linksOpen = !linksOpen;
-                links.setVisibility(linksOpen ? View.VISIBLE : View.GONE);
+                UiAnim.toggle(links, linksOpen);
                 lk.setText("Token 充值 / 获取官网  " + (linksOpen ? "▾" : "▸"));
             }
         });
@@ -680,7 +703,6 @@ public class SettingsActivity extends Activity implements Dock.Host {
         ai.addView(links);
         ai.addView(dsWrap);
         ai.addView(customWrap);
-        ai.addView(note("实测约 1,350 tokens/项目 ≈ ¥0.0035（按 gpt-4o-mini / deepseek-chat 估算），AI 失败自动回退免费翻译。"));
 
         // ---------- 打赏 ----------
         LinearLayout donate = card();
@@ -805,12 +827,46 @@ public class SettingsActivity extends Activity implements Dock.Host {
         aboutCard.addView(row("开发者", "陌生的ni"));
         aboutCard.addView(row("数据来源", "GitHub REST API"));
         aboutCard.addView(row("翻译", "Google / MyMemory / GitHub Models"));
+        String deviceCode = Prefs.userCode(this);
+        LinearLayout deviceRow = row("设备编号", deviceCode.isEmpty() ? "获取中…" : deviceCode);
+        if (deviceRow.getChildCount() > 1 && deviceRow.getChildAt(1) instanceof TextView) {
+            deviceCodeView = (TextView) deviceRow.getChildAt(1);
+        }
+        deviceRow.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                String code = Prefs.userCode(SettingsActivity.this);
+                if (code == null || code.isEmpty()) { toast("设备编号尚未获取"); return; }
+                android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("代码货架设备编号", code));
+                toast("已复制 " + code);
+            }
+        });
+        aboutCard.addView(deviceRow);
+        refreshDeviceCode();
         aboutCard.addView(note("本应用为非官方客户端，与 GitHub 无关；项目信息与文件来自 GitHub 公开接口。AI 翻译内容由第三方模型生成，使用前需自备 Token 或 API Key，并按服务商规则计费。"));
 
         loginShown = Prefs.ghUser(this);
     }
 
     // ---- 小部件 ----
+
+    void refreshDeviceCode() {
+        String code = Prefs.userCode(this);
+        if (code != null && !code.isEmpty()) {
+            if (deviceCodeView != null) deviceCodeView.setText(code);
+            return;
+        }
+        if (deviceCodeView != null) deviceCodeView.setText("正在获取…");
+        Backend.heartbeatAsync(this, new Runnable() {
+            public void run() {
+                if (isFinishing() || isDestroyed()) return;
+                String c = Prefs.userCode(SettingsActivity.this);
+                if (deviceCodeView != null) {
+                    deviceCodeView.setText(c == null || c.isEmpty() ? "暂未获取到编号" : c);
+                }
+            }
+        });
+    }
 
     LinearLayout card() {
         LinearLayout c = new LinearLayout(this);
@@ -923,6 +979,148 @@ public class SettingsActivity extends Activity implements Dock.Host {
         parent.addView(r);
     }
 
+    LinearLayout buildBgPanel() {
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(0, dp(4), 0, dp(6));
+        for (int i = 0; i < Bg.PAGE_KEYS.length; i++) {
+            final String key = Bg.PAGE_KEYS[i];
+            final String label = Bg.PAGE_LABELS[i];
+            final boolean set = !Prefs.bgUri(this, key).isEmpty();
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(10), dp(9), dp(10), dp(9));
+            row.setBackground(Glass.make(this, 0, LINE, 12, false));
+            ImageView iv = bgPreview(key, 40, 50);
+            row.addView(iv);
+            LinearLayout texts = new LinearLayout(this);
+            texts.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            tlp.leftMargin = dp(10);
+            texts.addView(tv(label, 13, TXT, true));
+            TextView state = tv(set ? "透明度 " + Prefs.bgTransparency(this, key) + "%" : "默认",
+                    10, set ? ACC : DIM, false);
+            state.setPadding(0, dp(3), 0, 0);
+            texts.addView(state);
+            row.addView(texts, tlp);
+            row.addView(tv(set ? "更换 ›" : "设置 ›", 11, ACC, true));
+            row.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) { showBgDialog(key, label); }
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            lp.topMargin = dp(6);
+            panel.addView(row, lp);
+        }
+        return panel;
+    }
+
+    ImageView bgPreview(String key, int w, int h) {
+        ImageView iv = new ImageView(this);
+        iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        iv.setBackground(Glass.make(this, p.chip, LINE, 9, false));
+        iv.setClipToOutline(true);
+        iv.setOutlineProvider(new ViewOutlineProvider() {
+            public void getOutline(View view, Outline outline) {
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(9));
+            }
+        });
+        iv.setLayoutParams(new LinearLayout.LayoutParams(dp(w), dp(h)));
+        String uri = Prefs.bgUri(this, key);
+        if (!uri.isEmpty()) {
+            android.graphics.Bitmap bmp = Bg.load(this, uri);
+            if (bmp != null) {
+                iv.setImageBitmap(bmp);
+                iv.setAlpha(1f - Prefs.bgTransparency(this, key) / 100f);
+            }
+        }
+        return iv;
+    }
+
+    void showBgDialog(final String key, final String label) {
+        final boolean set = !Prefs.bgUri(this, key).isEmpty();
+        final Dialog d = new Dialog(this);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(18), dp(16), dp(18), dp(12));
+        panel.setBackground(Glass.make(this, CARD, LINE, 22, true));
+        panel.setClickable(true);
+        TextView title = tv(label + " · 背景", 17, TXT, true);
+        panel.addView(title);
+        ImageView big = bgPreview(key, 140, 112);
+        big.setLayoutParams(new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(112)));
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(112));
+        blp.topMargin = dp(12);
+        panel.addView(big, blp);
+        TextView choose = tv("选择本地图片", 12, ONACC, true);
+        choose.setGravity(Gravity.CENTER);
+        choose.setPadding(dp(10), dp(9), dp(10), dp(9));
+        choose.setBackground(Glass.make(this, ACC, 0, 15, false));
+        choose.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { d.dismiss(); pickBgImage(key); }
+        });
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        clp.topMargin = dp(12);
+        panel.addView(choose, clp);
+        final TextView tTitle = tv("透明度  " + Prefs.bgTransparency(this, key) + "%", 12, SUB, true);
+        tTitle.setPadding(0, dp(12), 0, dp(2));
+        panel.addView(tTitle);
+        SeekBar seek = new SeekBar(this);
+        seek.setMax(100);
+        seek.setProgress(Prefs.bgTransparency(this, key));
+        panel.addView(seek);
+        seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                tTitle.setText("透明度  " + progress + "%");
+                big.setAlpha(1f - progress / 100f);
+            }
+            public void onStartTrackingTouch(SeekBar bar) {}
+            public void onStopTrackingTouch(SeekBar bar) {
+                Prefs.setBgTransparency(SettingsActivity.this, key, bar.getProgress());
+                Bg.invalidate();
+                ThemeSync.refreshOthers(SettingsActivity.this);
+            }
+        });
+        if (set) {
+            TextView clear = tv("清除此页背景", 12, ERR, false);
+            clear.setGravity(Gravity.CENTER);
+            clear.setPadding(dp(8), dp(11), dp(8), dp(6));
+            clear.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    Prefs.setBgUri(SettingsActivity.this, key, "");
+                    Prefs.setBgTransparency(SettingsActivity.this, key, 0);
+                    Bg.invalidate();
+                    ThemeSync.refreshOthers(SettingsActivity.this);
+                    d.dismiss(); rebuildKeepScroll();
+                }
+            });
+            panel.addView(clear);
+        }
+        d.setContentView(panel);
+        d.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
+            public void onDismiss(android.content.DialogInterface dialog) { rebuildKeepScroll(); }
+        });
+        d.show();
+        Window w = d.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(0x00000000));
+            w.setLayout((int) (getResources().getDisplayMetrics().widthPixels * 0.90f), LinearLayout.LayoutParams.WRAP_CONTENT);
+        }
+        Motion.dialogIn(d, panel);
+    }
+
+    void pickBgImage(String key) {
+        pendingBgKey = key;
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("image/*");
+        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        try { startActivityForResult(i, REQ_BG_IMAGE); }
+        catch (Exception e) { toast("无法打开图片选择器"); }
+    }
+
     LinearLayout row(String k, String v) {
         LinearLayout r = new LinearLayout(this);
         r.setOrientation(LinearLayout.HORIZONTAL);
@@ -953,10 +1151,24 @@ public class SettingsActivity extends Activity implements Dock.Host {
     @Override
     public void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if (req == REQ_BG_IMAGE && res == RESULT_OK && data != null && data.getData() != null) {
+            Uri uri = data.getData();
+            try { getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION); } catch (Exception ignore) {}
+            if (!pendingBgKey.isEmpty()) {
+                Prefs.setBgUri(this, pendingBgKey, uri.toString());
+                Bg.invalidate();
+                ThemeSync.refreshOthers(this);
+                pendingBgKey = "";
+                rebuildKeepScroll();
+                toast("背景已应用");
+            }
+        }
         if (req == REQ_INSTALLED_PICK && res == RESULT_OK && data != null) {
             ArrayList<String> pkgs = data.getStringArrayListExtra("pkgs");
             if (pkgs != null && !pkgs.isEmpty()) {
-                Prefs.setInstPkgs(this, pkgs);
+                java.util.ArrayList<String> mergedPkgs = Prefs.instPkgs(this);
+                for (String p : pkgs) if (!mergedPkgs.contains(p)) mergedPkgs.add(p);
+                Prefs.setInstPkgs(this, mergedPkgs);
                 startManualInstalledScan(pkgs);
             }
         }
@@ -965,6 +1177,8 @@ public class SettingsActivity extends Activity implements Dock.Host {
     void startManualInstalledScan(ArrayList<String> pkgs) {
         if (instStatus == null || instListBox == null) return;
         if (instScanning) return;
+        final java.util.List<InstalledProjects.App> previous = instCache != null
+                ? new java.util.ArrayList<InstalledProjects.App>(instCache) : loadInstCache();
         instScanning = true;
         final int gen = ++instGen;
         instStatus.setText("正在识别所选应用… 0%");
@@ -994,7 +1208,8 @@ public class SettingsActivity extends Activity implements Dock.Host {
             }
 
             public void done(final java.util.List<InstalledProjects.App> matched, final int scanned, final int candidates) {
-                instCache = matched;
+                final java.util.List<InstalledProjects.App> merged = mergeInstalled(previous, matched);
+                instCache = merged;
                 instCacheAt = System.currentTimeMillis();
                 instStatus.post(new Runnable() {
                     public void run() {
@@ -1005,7 +1220,7 @@ public class SettingsActivity extends Activity implements Dock.Host {
                             animateInstalledProgress(100);
                             instProgress.setVisibility(View.GONE);
                         }
-                        renderInstalled(matched, 0, 0);
+                        renderInstalled(merged, 0, 0);
                     }
                 });
             }
@@ -1015,6 +1230,8 @@ public class SettingsActivity extends Activity implements Dock.Host {
     void startInstalledScan() {
         if (instStatus == null || instListBox == null) return;
         if (instScanning) return;
+        final java.util.List<InstalledProjects.App> previous = instCache != null
+                ? new java.util.ArrayList<InstalledProjects.App>(instCache) : loadInstCache();
         instScanning = true;
         final int gen = ++instGen;
         instStatus.setText("正在扫描已安装应用… 0%");
@@ -1044,7 +1261,8 @@ public class SettingsActivity extends Activity implements Dock.Host {
             }
 
             public void done(final java.util.List<InstalledProjects.App> matched, final int scanned, final int candidates) {
-                instCache = matched;
+                final java.util.List<InstalledProjects.App> merged = mergeInstalled(previous, matched);
+                instCache = merged;
                 instCacheAt = System.currentTimeMillis();
                 final int[] counts = {scanned, candidates};
                 instStatus.post(new Runnable() {
@@ -1056,7 +1274,7 @@ public class SettingsActivity extends Activity implements Dock.Host {
                             animateInstalledProgress(100);
                             instProgress.setVisibility(View.GONE);
                         }
-                        renderInstalled(matched, counts[0], counts[1]);
+                        renderInstalled(merged, counts[0], counts[1]);
                     }
                 });
             }
@@ -1162,6 +1380,20 @@ public class SettingsActivity extends Activity implements Dock.Host {
         return row;
     }
 
+    /** 合并已有更新项目和本次手动/自动选择的项目，按包名去重；新结果覆盖同一应用的旧记录。 */
+    java.util.List<InstalledProjects.App> mergeInstalled(java.util.List<InstalledProjects.App> base,
+                                                        java.util.List<InstalledProjects.App> add) {
+        java.util.LinkedHashMap<String, InstalledProjects.App> map =
+                new java.util.LinkedHashMap<String, InstalledProjects.App>();
+        if (base != null) for (InstalledProjects.App a : base) {
+            if (a != null && a.pkg != null && !a.pkg.isEmpty()) map.put(a.pkg, a);
+        }
+        if (add != null) for (InstalledProjects.App a : add) {
+            if (a != null && a.pkg != null && !a.pkg.isEmpty()) map.put(a.pkg, a);
+        }
+        return new java.util.ArrayList<InstalledProjects.App>(map.values());
+    }
+
     void saveInstCache() {
         if (instCache == null) return;
         try {
@@ -1264,7 +1496,12 @@ public class SettingsActivity extends Activity implements Dock.Host {
                 return x.hasUpdate ? 0 : 1;
             }
         });
-        instListBox.setVisibility(instExpanded ? View.VISIBLE : View.GONE);
+        if (animateInstFold) {
+            animateInstFold = false;
+            UiAnim.toggle(instListBox, instExpanded);
+        } else {
+            instListBox.setVisibility(instExpanded ? View.VISIBLE : View.GONE);
+        }
         if (updateAllBtn != null) updateAllBtn.setVisibility(updateCount > 0 ? View.VISIBLE : View.GONE);
         if (instToggle != null) {
             instToggle.setVisibility(list.isEmpty() ? View.GONE : View.VISIBLE);
@@ -1592,7 +1829,7 @@ public class SettingsActivity extends Activity implements Dock.Host {
         sub.setPadding(0, dp(4), 0, dp(8));
         panel.addView(sub);
 
-        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        android.widget.ScrollView sv = new NoScrollView(this);
         sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);

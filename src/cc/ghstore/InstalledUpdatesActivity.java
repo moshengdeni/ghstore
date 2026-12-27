@@ -123,7 +123,7 @@ public class InstalledUpdatesActivity extends Activity {
         subtitle.setPadding(dp(16), 0, dp(16), dp(8));
         root.addView(subtitle);
 
-        sv = new ScrollView(this);
+        sv = new NoScrollView(this);
         sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
         listBox = new LinearLayout(this);
         listBox.setOrientation(LinearLayout.VERTICAL);

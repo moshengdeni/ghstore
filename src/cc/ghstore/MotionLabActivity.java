@@ -169,7 +169,7 @@ public class MotionLabActivity extends Activity {
         navLp.gravity = Gravity.TOP;
         contentHolder.addView(navBar, navLp);
 
-        sv = new ScrollView(this);
+        sv = new NoScrollView(this);
         sv.setFillViewport(true);
         sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
         column = new LinearLayout(this);

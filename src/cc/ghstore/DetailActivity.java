@@ -40,7 +40,7 @@ public class DetailActivity extends Activity {
     MarkdownView readmeView;
     ScrollView scrollSv;
     final android.os.Handler dlUi = new android.os.Handler(android.os.Looper.getMainLooper());
-    boolean dlPolling = false, dlHadActive = false, startingDl = false, extPrep = false;
+    boolean dlPolling = false, dlHadActive = false, startingDl = false, extPrep = false, picking = false;
     String zhName;
 
     @Override
@@ -179,7 +179,7 @@ public class DetailActivity extends Activity {
         aiBar.setVisibility(View.GONE);
         root.addView(aiBar);
 
-        ScrollView sv = new ScrollView(this);
+        ScrollView sv = new NoScrollView(this);
         scrollSv = sv;
         sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
         content = new LinearLayout(this);
@@ -605,6 +605,12 @@ public class DetailActivity extends Activity {
             }
             return;
         }
+        if (picking) return;
+        picking = true;
+        if (dlBtn != null) {
+            dlBtn.setEnabled(false);
+            dlBtn.setText("获取版本…");
+        }
         pickVersion();
     }
 
@@ -613,6 +619,7 @@ public class DetailActivity extends Activity {
         if (saveBtn != null) saveBtn.setVisibility(View.GONE);
         Downloader.pick(this, repo, new Downloader.OnPick() {
             public void onPick(final Gh.Asset a, final String version) {
+                picking = false;
                 stateView.setText("检测最快通道…");
                 stateView.setTextColor(SUB);
                 startingDl = true;
@@ -625,7 +632,7 @@ public class DetailActivity extends Activity {
                         startingDl = false;
                         if (dlBtn != null) {
                             dlBtn.setEnabled(true);
-                            dlBtn.setText(a.isApk() ? "下载中 0%" : "下载中");
+                            dlBtn.setText("下载中 0%");
                         }
                         stateView.setText("已加入下载：" + a.name + "  通道 " + Net.DL_NAMES[channel]
                                );
@@ -647,6 +654,14 @@ public class DetailActivity extends Activity {
                         }
                     }
                 });
+            }
+        }, new Runnable() {
+            public void run() {
+                picking = false;
+                if (!startingDl && dlBtn != null) {
+                    dlBtn.setEnabled(true);
+                    if ("获取版本…".equals(dlBtn.getText().toString())) dlBtn.setText("下载");
+                }
             }
         });
     }
@@ -680,15 +695,12 @@ public class DetailActivity extends Activity {
                 DlProgress.Row r = DlProgress.latestByRepo(DetailActivity.this).get(repo);
                 if (r != null && r.active()) {
                     dlHadActive = true;
-                    boolean apkFile = r.title != null
-                            && r.title.toLowerCase(java.util.Locale.ROOT).endsWith(".apk");
                     int pct = r.pct();
-                    if (dlBtn != null) dlBtn.setText(apkFile ? pct + "%" : "下载中");
+                    boolean hasSize = r.total > 0;
+                    if (dlBtn != null) dlBtn.setText(hasSize ? pct + "%" : "下载中");
                     if (stateView != null) {
                         stateView.setTextColor(SUB);
-                        stateView.setText(apkFile
-                                ? "下载中：" + r.title + "  " + pct + "%"
-                                : "下载中：" + r.title);
+                        stateView.setText("下载中：" + r.title + (hasSize ? "  " + pct + "%" : ""));
                     }
                 } else {
                     boolean had = dlHadActive;

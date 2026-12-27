@@ -97,7 +97,7 @@ public class LoginActivity extends Activity {
         top.addView(title, tlp);
         root.addView(top);
 
-        ScrollView sv = new ScrollView(this);
+        ScrollView sv = new NoScrollView(this);
         sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -329,6 +329,7 @@ public class LoginActivity extends Activity {
                     Prefs.setToken(LoginActivity.this, tok);
                     Net.token = tok;
                     Prefs.setGhUser(LoginActivity.this, u[0]);
+                    Backend.bindGithubAsync(LoginActivity.this, tok);
                     try {
                         Gh.syncStarred(LoginActivity.this, tok, true);
                     } catch (Exception ignore) {

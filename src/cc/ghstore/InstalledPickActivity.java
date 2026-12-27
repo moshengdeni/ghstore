@@ -61,14 +61,14 @@ public class InstalledPickActivity extends Activity {
             public void onClick(View v) { finish(); }
         });
         top.addView(back);
-        top.addView(tv("手动选择应用（测试版）", 18, TXT, true));
+        top.addView(tv("手动选择应用", 18, TXT, true));
         root.addView(top);
 
         TextView hint = tv("勾选要识别 GitHub 项目的应用，然后点下方按钮开始检测。", 12, DIM, false);
         hint.setPadding(dp(16), 0, dp(16), dp(8));
         root.addView(hint);
 
-        ScrollView sv = new ScrollView(this);
+        ScrollView sv = new NoScrollView(this);
         sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
         listBox = new LinearLayout(this);
         listBox.setOrientation(LinearLayout.VERTICAL);

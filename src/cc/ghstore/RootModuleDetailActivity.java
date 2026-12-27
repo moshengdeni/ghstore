@@ -26,6 +26,30 @@ import org.json.JSONObject;
 
 /** Root 模块详情：布局和操作与项目详情页保持一致。 */
 public class RootModuleDetailActivity extends Activity {
+    /** 从下载记录等入口打开模块详情。 */
+    public static void open(Activity act, RootModule m) {
+        if (act == null || m == null) return;
+        Intent i = new Intent(act, RootModuleDetailActivity.class);
+        i.putExtra("source", m.source);
+        i.putExtra("id", m.id);
+        i.putExtra("name", m.name);
+        i.putExtra("summary", m.summary);
+        i.putExtra("author", m.author);
+        i.putExtra("version", m.version);
+        i.putExtra("versionCode", m.versionCode);
+        i.putExtra("downloadUrl", m.downloadUrl);
+        i.putExtra("sourceUrl", m.sourceUrl);
+        i.putExtra("readmeUrl", m.readmeUrl);
+        i.putExtra("detailUrl", m.detailUrl);
+        i.putExtra("license", m.license);
+        i.putExtra("metamodule", m.metamodule);
+        i.putExtra("zygisk", m.zygisk);
+        i.putExtra("verified", m.verified);
+        i.putExtra("stars", m.stars);
+        i.putExtra("iconUrl", m.iconUrl);
+        act.startActivity(i);
+    }
+
     Palette p;
     int TXT, SUB, DIM, ACC, ONACC, CARD, LINE, GOLD, OK, ERR;
     String source, id, name, summary, author, version, downloadUrl, sourceUrl, readmeUrl, detailUrl, license;
@@ -122,7 +146,7 @@ public class RootModuleDetailActivity extends Activity {
                         if (st == DownloadManager.STATUS_RUNNING || st == DownloadManager.STATUS_PAUSED
                                 || st == DownloadManager.STATUS_PENDING) {
                             downloading = true;
-                            dlBtn.setText(ModuleDownload.fileName(model).endsWith(".apk") ? "0%" : "下载中");
+                            dlBtn.setText("0%");
                             tick();
                         }
                     }
@@ -241,7 +265,7 @@ public class RootModuleDetailActivity extends Activity {
         sub.setPadding(dp(16), 0, dp(16), dp(4));
         root.addView(sub);
 
-        ScrollView sv = new ScrollView(this);
+        ScrollView sv = new NoScrollView(this);
         sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
@@ -479,7 +503,7 @@ public class RootModuleDetailActivity extends Activity {
         ModuleDownload.start(this, model, new ModuleDownload.Cb() {
             public void onStart(long id, int channel) {
                 dlId = id; downloading = true;
-                dlBtn.setText(ModuleDownload.fileName(model).endsWith(".apk") ? "0%" : "下载中");
+                dlBtn.setText("0%");
                 stateView.setText("正在下载 " + ModuleDownload.fileName(model)
                         + "  ·  通道 " + Net.DL_NAMES[channel]);
                 tick();
@@ -521,8 +545,7 @@ public class RootModuleDetailActivity extends Activity {
                             stateView.setText("下载失败，再点一次重试");
                             return;
                         } else {
-                            boolean apk = ModuleDownload.fileName(model).endsWith(".apk");
-                            dlBtn.setText(apk && total > 0
+                            dlBtn.setText(total > 0
                                     ? Math.min(99, done * 100 / total) + "%"
                                     : "下载中");
                         }
@@ -647,25 +670,7 @@ public class RootModuleDetailActivity extends Activity {
 
     String fetchGithubReadme(String repoFull) {
         if (repoFull == null || repoFull.isEmpty()) return "";
-        String[] names = {"README.md", "README_EN.md", "readme.md", "README.MD"};
-        for (String nm : names) {
-            try {
-                String t = Net.publicGet("https://raw.githubusercontent.com/" + repoFull
-                        + "/HEAD/" + nm);
-                if (t != null && !t.trim().isEmpty()) return t;
-            } catch (Exception ignore) {
-            }
-        }
-        try {
-            JSONObject r = new JSONObject(Net.api("/repos/" + repoFull + "/readme"));
-            String b64 = r.optString("content", "").replace("\n", "").replace("\r", "");
-            if (!b64.isEmpty()) {
-                return new String(android.util.Base64.decode(
-                        b64, android.util.Base64.DEFAULT), "UTF-8");
-            }
-        } catch (Exception ignore) {
-        }
-        return "";
+        try { return Gh.readme(repoFull); } catch (Exception ignore) { return ""; }
     }
 
     void loadDetail() {
@@ -698,8 +703,12 @@ public class RootModuleDetailActivity extends Activity {
                                 if (!du.isEmpty()) downloadUrl = du;
                             }
                         }
-                        if (text.trim().isEmpty() && newSource != null) {
-                            text = fetchGithubReadme(RootModule.githubFull(newSource));
+                        if (newSource != null && !newSource.isEmpty()) {
+                            String ghRepo = RootModule.githubFull(newSource);
+                            if (!ghRepo.isEmpty()) {
+                                String ghText = fetchGithubReadme(ghRepo);
+                                if (!ghText.trim().isEmpty()) text = ghText;
+                            }
                         }
                     } else if ("LSPosed".equals(source)) {
                         // LSPosed 模块从 GitHub 源码仓库读取 README；无 sourceCode 时回退到 Xposed-Modules-Repo

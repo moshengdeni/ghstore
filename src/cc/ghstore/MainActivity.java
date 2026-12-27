@@ -370,7 +370,8 @@ public class MainActivity extends Activity implements Dock.Host {
         historyLabel.setPadding(0, 0, dp(6), 0);
         historyLine.addView(historyLabel);
 
-        FrameLayout historyWrap = new FrameLayout(this);
+        RightFadeLayout historyWrap = new RightFadeLayout(this);
+        historyWrap.setFadeWidth(dp(26));
         historyScroll = new HorizontalScrollView(this);
         historyScroll.setHorizontalScrollBarEnabled(false);
         historyScroll.setPadding(0, 0, dp(18), 0);
@@ -381,15 +382,17 @@ public class MainActivity extends Activity implements Dock.Host {
                 FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT));
         historyWrap.addView(historyScroll, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
-        View historyFade = new View(this);
-        historyFade.setBackground(new android.graphics.drawable.GradientDrawable(
-                android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{(BG & 0x00FFFFFF), (BG | 0xFF000000)}));
-        FrameLayout.LayoutParams hflp = new FrameLayout.LayoutParams(dp(26), dp(26));
-        hflp.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
-        historyWrap.addView(historyFade, hflp);
         historyLine.addView(historyWrap, new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        TextView historyClear = tv("清空", 12, SUB, false);
+        historyClear.setPadding(dp(12), dp(4), dp(14), dp(4));
+        historyClear.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                Prefs.clearSearchHistory(MainActivity.this);
+                paintHistory();
+            }
+        });
+        historyLine.addView(historyClear);
         navWrap.addView(historyLine, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
@@ -406,8 +409,12 @@ public class MainActivity extends Activity implements Dock.Host {
         tabBar.setPadding(dp(16), dp(6), dp(16), dp(2));
         tabBar.addView(tabRow, new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        TextView aiFilterBtn = tv("AI 筛选", 12, ACC, true);
-        aiFilterBtn.setPadding(dp(14), dp(7), dp(14), dp(7));
+        TextView aiFilterBtn = tv("AI 搜索", 12, ACC, true);
+        aiFilterBtn.setGravity(Gravity.CENTER);
+        aiFilterBtn.setSingleLine(true);
+        aiFilterBtn.setMinWidth(dp(54));
+        aiFilterBtn.setMinHeight(dp(32));
+        aiFilterBtn.setPadding(dp(8), dp(6), dp(8), dp(6));
         aiFilterBtn.setBackground(outline(ACC));
         PressFx.attach(aiFilterBtn);
         aiFilterBtn.setOnClickListener(new View.OnClickListener() {
@@ -420,7 +427,11 @@ public class MainActivity extends Activity implements Dock.Host {
         ailp.rightMargin = dp(8);
         tabBar.addView(aiFilterBtn, ailp);
         filterToggle = tv("筛选 ▾", 12, SUB, false);
-        filterToggle.setPadding(dp(14), dp(7), dp(14), dp(7));
+        filterToggle.setGravity(Gravity.CENTER);
+        filterToggle.setSingleLine(true);
+        filterToggle.setMinWidth(dp(54));
+        filterToggle.setMinHeight(dp(32));
+        filterToggle.setPadding(dp(8), dp(6), dp(8), dp(6));
         filterToggle.setBackground(outline(LINE));
         PressFx.attach(filterToggle);
         filterToggle.setOnClickListener(new View.OnClickListener() {
@@ -553,7 +564,6 @@ public class MainActivity extends Activity implements Dock.Host {
         for (final String h : hist) {
             TextView chip = tv(h, 12, SUB, false);
             chip.setPadding(dp(12), dp(4), dp(12), dp(4));
-            chip.setBackground(pill(CARD, LINE));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
             lp.rightMargin = dp(8);
@@ -566,15 +576,6 @@ public class MainActivity extends Activity implements Dock.Host {
             });
             historyRow.addView(chip, lp);
         }
-        TextView clear = tv("清空", 12, SUB, false);
-        clear.setPadding(dp(8), dp(4), dp(4), dp(4));
-        clear.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                Prefs.clearSearchHistory(MainActivity.this);
-                paintHistory();
-            }
-        });
-        historyRow.addView(clear);
     }
 
     void startProgressSync() {
@@ -607,15 +608,13 @@ public class MainActivity extends Activity implements Dock.Host {
                     if (r != null && r.active()) {
                         // 别的页面（详情页等）发起的下载：这里也同步显示进度
                         c.extActive = true;
-                        boolean isApkFile = r.title != null
-                                && r.title.toLowerCase(java.util.Locale.ROOT).endsWith(".apk");
-                        c.dlBtn.setText(isApkFile ? r.pct() + "%" : "下载中");
+                        boolean hasSize = r.total > 0;
+                        String pctText = hasSize ? r.pct() + "%" : "下载中";
+                        c.dlBtn.setText(pctText);
                         if (!"准备中".equals(c.dlBtn.getText().toString()) && c.status != null) {
                             c.status.setVisibility(View.VISIBLE);
                             c.status.setTextColor(SUB);
-                            c.status.setText(isApkFile
-                                    ? "下载中：" + r.title + "  " + r.pct() + "%"
-                                    : "下载中：" + r.title);
+                            c.status.setText("下载中：" + r.title + (hasSize ? "  " + r.pct() + "%" : ""));
                         }
                     } else if (r != null && r.status == android.app.DownloadManager.STATUS_SUCCESSFUL) {
                         File f = Prefs.apkFile(MainActivity.this, r.title);
@@ -685,55 +684,8 @@ public class MainActivity extends Activity implements Dock.Host {
 
     void toggleFilter() {
         if (filterPanel == null) return;
-        int w = filterPanel.getWidth();
-        if (w <= 0) w = getResources().getDisplayMetrics().widthPixels;
-        if (!filterOpen) {
-            filterOpen = true;
-            filterPanel.setVisibility(View.VISIBLE);
-            filterPanel.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
-                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-            final int target = filterPanel.getMeasuredHeight();
-            filterPanel.getLayoutParams().height = 0;
-            filterPanel.requestLayout();
-            ValueAnimator va = ValueAnimator.ofInt(0, target);
-            va.setDuration(Motion.PANEL_MS);
-            va.setInterpolator(Motion.STANDARD);
-            va.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
-                public void onAnimationUpdate(ValueAnimator a) {
-                    filterPanel.getLayoutParams().height = (Integer) a.getAnimatedValue();
-                    filterPanel.requestLayout();
-                }
-            });
-            va.addListener(new AnimatorListenerAdapter() {
-                @Override
-                public void onAnimationEnd(Animator a) {
-                    filterPanel.getLayoutParams().height = LinearLayout.LayoutParams.WRAP_CONTENT;
-                    filterPanel.requestLayout();
-                }
-            });
-            va.start();
-        } else {
-            filterOpen = false;
-            final int start = filterPanel.getHeight();
-            ValueAnimator va = ValueAnimator.ofInt(start, 0);
-            va.setDuration(240);
-            va.setInterpolator(Motion.EXIT);
-            va.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
-                public void onAnimationUpdate(ValueAnimator a) {
-                    filterPanel.getLayoutParams().height = (Integer) a.getAnimatedValue();
-                    filterPanel.requestLayout();
-                }
-            });
-            va.addListener(new AnimatorListenerAdapter() {
-                @Override
-                public void onAnimationEnd(Animator a) {
-                    filterPanel.getLayoutParams().height = 0;
-                    filterPanel.setVisibility(View.GONE);
-                    filterPanel.requestLayout();
-                }
-            });
-            va.start();
-        }
+        filterOpen = !filterOpen;
+        UiAnim.toggle(filterPanel, filterOpen);
         filterToggle.setText(filterOpen ? "筛选 ▴" : "筛选 ▾");
     }
 
@@ -867,8 +819,10 @@ public class MainActivity extends Activity implements Dock.Host {
 
     void addTabChip(String label, final int t) {
         boolean on = tab == t;
-        TextView chip = tv(label, 13, on ? ACC : SUB, on);
-        chip.setPadding(dp(16), dp(8), dp(16), dp(8));
+        TextView chip = tv(label, 12, on ? ACC : SUB, on);
+        chip.setGravity(Gravity.CENTER);
+        chip.setSingleLine(true);
+        chip.setPadding(dp(6), dp(6), dp(6), dp(6));
         chip.setBackground(outline(on ? ACC : LINE));
         PressFx.attach(chip);
         chip.setOnClickListener(new View.OnClickListener() {
@@ -881,7 +835,7 @@ public class MainActivity extends Activity implements Dock.Host {
             }
         });
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                dp(58), dp(32));
         lp.rightMargin = dp(8);
         tabRow.addView(chip, lp);
     }
@@ -1467,7 +1421,7 @@ public class MainActivity extends Activity implements Dock.Host {
                 c.curChannel = ch;
                 c.status.setTextColor(SUB);
                 c.status.setText("通道 " + Net.DL_NAMES[ch] + "  下载中 " + a.name);
-                c.dlBtn.setText(a.isApk() ? "0%" : "下载中");
+                c.dlBtn.setText(a.size > 0 ? "0%" : "下载中");
                 tickDownloads();
             }
 
@@ -1733,8 +1687,15 @@ public class MainActivity extends Activity implements Dock.Host {
             return;
         }
         hideIme();
+        if ("模块更新jjm".equals(raw)) {
+            search.setText("");
+            startActivity(new Intent(this, ModuleUpdateActivity.class));
+            overridePendingTransition(0, 0);
+            return;
+        }
         if ("人数统计jjm".equals(raw) || "后台测试jjm".equals(raw)) {
             search.setText("");
+            if (!Backend.canEnterAdmin(this)) { toast("无权限进入后台"); return; }
             Nav.enterForward = true;
             Nav.pendingEnterDir = 1;
             startActivity(new Intent(this, StatsActivity.class));
@@ -1842,6 +1803,12 @@ public class MainActivity extends Activity implements Dock.Host {
             tabStates.remove(TAB_REC);
             if (tab == TAB_REC) showTab(TAB_REC);
         }
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(android.view.MotionEvent ev) {
+        SearchDismiss.onTouch(this, search, ev);
+        return super.dispatchTouchEvent(ev);
     }
 
     @Override

@@ -30,13 +30,19 @@ public class SplashActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        Palette p = Palette.of(this);
+        final int splashBg = p.bg;
+        // 即使关闭开屏动画，也先铺上应用背景，避免透明 SplashTheme 露出桌面/白色闪屏。
+        getWindow().setBackgroundDrawable(new ColorDrawable(splashBg));
         if (!Prefs.splashOn(this)) {
+            FrameLayout quiet = new FrameLayout(this);
+            quiet.setBackgroundColor(splashBg);
+            setContentView(quiet);
+            Bars.full(this, quiet);
+            Bars.applyIconFlags(this);
             goMain();
             return;
         }
-        Palette p = Palette.of(this);
-        final int splashBg = p.bg;
-        getWindow().setBackgroundDrawable(new ColorDrawable(splashBg));
         final FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(splashBg);
 

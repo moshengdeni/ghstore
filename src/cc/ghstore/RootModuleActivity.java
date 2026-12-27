@@ -327,7 +327,8 @@ public class RootModuleActivity extends Activity {
         TextView historyLabel = tv("搜索记录", 12, DIM, false);
         historyLabel.setPadding(0, 0, dp(6), 0);
         historyLine.addView(historyLabel);
-        FrameLayout historyWrap = new FrameLayout(this);
+        RightFadeLayout historyWrap = new RightFadeLayout(this);
+        historyWrap.setFadeWidth(dp(26));
         historyScroll = new HorizontalScrollView(this);
         historyScroll.setHorizontalScrollBarEnabled(false);
         historyScroll.setPadding(0, 0, dp(18), 0);
@@ -338,18 +339,21 @@ public class RootModuleActivity extends Activity {
                 FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT));
         historyWrap.addView(historyScroll, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
-        View historyFade = new View(this);
-        historyFade.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{(BG & 0x00FFFFFF), (BG | 0xFF000000)}));
-        FrameLayout.LayoutParams hflp = new FrameLayout.LayoutParams(dp(26), dp(26));
-        hflp.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
-        historyWrap.addView(historyFade, hflp);
         historyLine.addView(historyWrap, new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        TextView historyClear = tv("清空", 12, SUB, false);
+        historyClear.setPadding(dp(12), dp(4), dp(14), dp(4));
+        historyClear.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                Prefs.clearSearchHistory(RootModuleActivity.this, "module");
+                renderHistory();
+            }
+        });
+        historyLine.addView(historyClear);
         navWrap.addView(historyLine, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
-        // 标签行：来源标签 + AI 筛选 + 筛选 ▾，位置同项目主页
+        // 标签行：来源标签 + AI 搜索 + 筛选 ▾，位置同项目主页
         tabRow = new LinearLayout(this);
         tabRow.setOrientation(LinearLayout.HORIZONTAL);
         tabRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -359,8 +363,12 @@ public class RootModuleActivity extends Activity {
         tabBar.setPadding(dp(16), dp(6), dp(16), dp(2));
         tabBar.addView(tabRow, new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        aiBtn = tv("AI 筛选", 12, ACC, true);
-        aiBtn.setPadding(dp(14), dp(7), dp(14), dp(7));
+        aiBtn = tv("AI 搜索", 12, ACC, true);
+        aiBtn.setGravity(Gravity.CENTER);
+        aiBtn.setSingleLine(true);
+        aiBtn.setMinWidth(dp(54));
+        aiBtn.setMinHeight(dp(32));
+        aiBtn.setPadding(dp(8), dp(6), dp(8), dp(6));
         aiBtn.setBackground(outline(ACC));
         PressFx.attach(aiBtn);
         aiBtn.setOnClickListener(new View.OnClickListener() {
@@ -376,7 +384,11 @@ public class RootModuleActivity extends Activity {
         ailp.rightMargin = dp(8);
         tabBar.addView(aiBtn, ailp);
         filterToggle = tv("筛选 ▾", 12, SUB, false);
-        filterToggle.setPadding(dp(14), dp(7), dp(14), dp(7));
+        filterToggle.setGravity(Gravity.CENTER);
+        filterToggle.setSingleLine(true);
+        filterToggle.setMinWidth(dp(54));
+        filterToggle.setMinHeight(dp(32));
+        filterToggle.setPadding(dp(8), dp(6), dp(8), dp(6));
         filterToggle.setBackground(outline(LINE));
         PressFx.attach(filterToggle);
         filterToggle.setOnClickListener(new View.OnClickListener() {
@@ -439,7 +451,6 @@ public class RootModuleActivity extends Activity {
         for (final String h : hist) {
             TextView chip = tv(h, 12, SUB, false);
             chip.setPadding(dp(12), dp(4), dp(12), dp(4));
-            chip.setBackground(pill(CARD, LINE));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
             lp.rightMargin = dp(8);
@@ -452,16 +463,6 @@ public class RootModuleActivity extends Activity {
             });
             historyRow.addView(chip, lp);
         }
-        // 与项目主页一致：搜索记录末尾提供清空按钮
-        TextView clear = tv("清空", 12, SUB, false);
-        clear.setPadding(dp(8), dp(4), dp(4), dp(4));
-        clear.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                Prefs.clearSearchHistory(RootModuleActivity.this, "module");
-                renderHistory();
-            }
-        });
-        historyRow.addView(clear);
     }
 
     void doSearch() {
@@ -519,8 +520,10 @@ public class RootModuleActivity extends Activity {
 
     void addSourceChip(String label, final int idx) {
         boolean on = source == idx;
-        TextView chip = tv(label, 13, on ? ACC : SUB, on);
-        chip.setPadding(dp(16), dp(8), dp(16), dp(8));
+        TextView chip = tv(label, 12, on ? ACC : SUB, on);
+        chip.setGravity(Gravity.CENTER);
+        chip.setSingleLine(true);
+        chip.setPadding(dp(6), dp(6), dp(6), dp(6));
         chip.setBackground(outline(on ? ACC : LINE));
         PressFx.attach(chip);
         chip.setOnClickListener(new View.OnClickListener() {
@@ -549,7 +552,7 @@ public class RootModuleActivity extends Activity {
             }
         });
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                dp("LSPosed".equals(label) ? 68 : 58), dp(32));
         lp.rightMargin = dp(8);
         tabRow.addView(chip, lp);
     }
@@ -933,54 +936,9 @@ public class RootModuleActivity extends Activity {
 
     void toggleFilter() {
         if (filterPanel == null) return;
-        int w = filterPanel.getWidth();
-        if (w <= 0) w = getResources().getDisplayMetrics().widthPixels;
-        if (!filterOpen) {
-            filterOpen = true;
-            buildFilterPanel();
-            filterPanel.setVisibility(View.VISIBLE);
-            filterPanel.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
-                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-            final int target = filterPanel.getMeasuredHeight();
-            filterPanel.getLayoutParams().height = 0;
-            filterPanel.requestLayout();
-            android.animation.ValueAnimator va = android.animation.ValueAnimator.ofInt(0, target);
-            va.setDuration(Motion.PANEL_MS);
-            va.setInterpolator(Motion.STANDARD);
-            va.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
-                public void onAnimationUpdate(android.animation.ValueAnimator a) {
-                    filterPanel.getLayoutParams().height = (Integer) a.getAnimatedValue();
-                    filterPanel.requestLayout();
-                }
-            });
-            va.addListener(new android.animation.AnimatorListenerAdapter() {
-                @Override public void onAnimationEnd(android.animation.Animator a) {
-                    filterPanel.getLayoutParams().height = LinearLayout.LayoutParams.WRAP_CONTENT;
-                    filterPanel.requestLayout();
-                }
-            });
-            va.start();
-        } else {
-            filterOpen = false;
-            final int start = filterPanel.getHeight();
-            android.animation.ValueAnimator va = android.animation.ValueAnimator.ofInt(start, 0);
-            va.setDuration(240);
-            va.setInterpolator(Motion.EXIT);
-            va.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
-                public void onAnimationUpdate(android.animation.ValueAnimator a) {
-                    filterPanel.getLayoutParams().height = (Integer) a.getAnimatedValue();
-                    filterPanel.requestLayout();
-                }
-            });
-            va.addListener(new android.animation.AnimatorListenerAdapter() {
-                @Override public void onAnimationEnd(android.animation.Animator a) {
-                    filterPanel.getLayoutParams().height = 0;
-                    filterPanel.setVisibility(View.GONE);
-                    filterPanel.requestLayout();
-                }
-            });
-            va.start();
-        }
+        if (!filterOpen) buildFilterPanel();
+        filterOpen = !filterOpen;
+        UiAnim.toggle(filterPanel, filterOpen);
         filterToggle.setText(filterOpen ? "筛选 ▴" : "筛选 ▾");
     }
 
@@ -1123,7 +1081,7 @@ public class RootModuleActivity extends Activity {
                 ref.did = id;
                 active.put(id, ref);
                 boolean apk = ref.m.downloadUrl != null && ModuleDownload.fileName(ref.m).endsWith(".apk");
-                ref.dl.setText(apk ? "0%" : "下载中");
+                ref.dl.setText("下载中");
                 ref.status.setText("正在下载 " + ModuleDownload.fileName(ref.m)
                         + "  ·  通道 " + Net.DL_NAMES[channel]);
                 tickDownloads();
@@ -1157,7 +1115,7 @@ public class RootModuleActivity extends Activity {
                         ref.githubAsset = a.name;
                         active.put(id, ref);
                         ref.status.setText("通道 " + Net.DL_NAMES[ch] + " · 下载中 " + a.name);
-                        ref.dl.setText(a.isApk() ? "0%" : "下载中");
+                        ref.dl.setText(a.size > 0 ? "0%" : "下载中");
                         tickDownloads();
                     }
                     public void onErr(String msg) {
@@ -1256,9 +1214,7 @@ public class RootModuleActivity extends Activity {
                                 ref.status.setText("下载失败，再点一次重试");
                             } else {
                                 if (ref.done) continue;
-                                boolean apk = ModuleDownload.fileName(ref.m).endsWith(".apk");
-                                String t = "下载中";
-                                if (apk) t = total > 0
+                                String t = total > 0
                                         ? Math.min(99, done * 100 / total) + "%" : "下载中";
                                 ref.dl.setText(t);
                             }
@@ -1290,7 +1246,7 @@ public class RootModuleActivity extends Activity {
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(18), dp(16), dp(18), dp(16));
         panel.setBackground(Glass.make(this, CARD, LINE, 18, true));
-        panel.addView(tv("AI 筛选", 17, TXT, true));
+        panel.addView(tv("AI 搜索", 17, TXT, true));
         final EditText input = new EditText(this);
         input.setHint("描述你想找的模块，例如：带 Zygisk 的网络代理");
         input.setHintTextColor(SUB);
@@ -1370,7 +1326,7 @@ public class RootModuleActivity extends Activity {
                     });
                 } catch (final Exception e) {
                     ui.post(new Runnable() {
-                        public void run() { toast("AI 筛选失败：" + e.getMessage()); }
+                        public void run() { toast("AI 搜索失败：" + e.getMessage()); }
                     });
                 }
             }
@@ -1484,6 +1440,12 @@ public class RootModuleActivity extends Activity {
         i.putExtra("verified", m.verified);
         i.putExtra("stars", m.stars);
         startActivity(i);
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(android.view.MotionEvent ev) {
+        SearchDismiss.onTouch(this, search, ev);
+        return super.dispatchTouchEvent(ev);
     }
 
     @Override

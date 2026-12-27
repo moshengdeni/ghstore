@@ -3,7 +3,7 @@ package cc.ghstore;
 import android.view.MotionEvent;
 import android.view.View;
 
-/** 全局按压反馈：按下缩小下沉，松开先轻回弹再稳定；快速连点从当前状态续接。 */
+/** 全局按压反馈：按下缩小下沉，松开回弹到原尺寸；不做超过边界的放大，避免被父容器裁切。 */
 public class PressFx {
     public static void attach(final View v) {
         if (v == null) return;

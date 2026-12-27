@@ -442,4 +442,10 @@ public class RootModuleSearchActivity extends Activity {
         i.putExtra("verified", m.verified); i.putExtra("stars", m.stars);
         startActivity(i);
     }
+
+    @Override
+    public boolean dispatchTouchEvent(android.view.MotionEvent ev) {
+        SearchDismiss.onTouch(this, search, ev);
+        return super.dispatchTouchEvent(ev);
+    }
 }

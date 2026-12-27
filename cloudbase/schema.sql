@@ -7,7 +7,8 @@ CREATE TABLE IF NOT EXISTS public.gh_users (
   banned boolean NOT NULL DEFAULT false,
   privilege text NOT NULL DEFAULT 'normal' CHECK (privilege IN ('normal','vip','admin')),
   note text NOT NULL DEFAULT '',
-  app_version text NOT NULL DEFAULT ''
+  app_version text NOT NULL DEFAULT '',
+  github_login text NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS public.gh_daily_active (
   day date NOT NULL,
@@ -16,6 +17,7 @@ CREATE TABLE IF NOT EXISTS public.gh_daily_active (
   PRIMARY KEY (day, uid)
 );
 CREATE INDEX IF NOT EXISTS idx_gh_daily_day ON public.gh_daily_active(day);
+ALTER TABLE public.gh_users ADD COLUMN IF NOT EXISTS github_login text NOT NULL DEFAULT '';
 ALTER TABLE public.gh_users ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.gh_daily_active ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.gh_users FROM PUBLIC, anon, authenticated;
@@ -70,6 +72,7 @@ BEGIN
   RETURN jsonb_build_object(
     'code', v_code, 'banned', v_banned, 'privilege', v_priv,
     'days_online', v_days, 'today_online', v_today, 'total_users', v_total + 369,
+    'github_login', coalesce((SELECT github_login FROM gh_users WHERE uid = v_uid), ''),
     'days', coalesce(v_arr, '[]'::jsonb)
   );
 END;
@@ -116,7 +119,7 @@ AS $$
 DECLARE v_arr jsonb; v_like text := '%' || coalesce(p_q, '') || '%';
 BEGIN
   SELECT coalesce(jsonb_agg(row_to_json(x)), '[]'::jsonb) INTO v_arr FROM (
-    SELECT code, privilege, banned, note, first_seen, last_seen, days_online, app_version
+    SELECT code, privilege, banned, note, first_seen, last_seen, days_online, app_version, github_login
     FROM gh_users
     WHERE coalesce(p_q, '') = '' OR code ILIKE v_like OR note ILIKE v_like
     ORDER BY last_seen DESC LIMIT 100
@@ -138,10 +141,13 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public
 AS $$
-DECLARE v_uid text; v_nc text; v_priv text := lower(coalesce(p_privilege, ''));
+DECLARE v_uid text; v_nc text; v_old_priv text; v_priv text := lower(coalesce(p_privilege, ''));
 BEGIN
-  SELECT uid INTO v_uid FROM gh_users WHERE code = upper(trim(coalesce(p_code, '')));
+  SELECT uid, privilege INTO v_uid, v_old_priv FROM gh_users WHERE code = upper(trim(coalesce(p_code, '')));
   IF NOT FOUND THEN RETURN jsonb_build_object('error', 'not_found'); END IF;
+  IF p_banned IS TRUE AND v_old_priv = 'admin' THEN
+    RETURN jsonb_build_object('error', 'cannot_ban_admin');
+  END IF;
   IF p_privilege IS NOT NULL AND v_priv NOT IN ('normal','vip','admin') THEN
     RETURN jsonb_build_object('error', 'bad_privilege');
   END IF;
@@ -153,7 +159,7 @@ BEGIN
   END IF;
   BEGIN
     UPDATE gh_users SET
-      banned = coalesce(p_banned, banned),
+      banned = CASE WHEN v_priv = 'admin' THEN false ELSE coalesce(p_banned, banned) END,
       privilege = coalesce(nullif(v_priv, ''), privilege),
       code = coalesce(v_nc, code)
     WHERE uid = v_uid;

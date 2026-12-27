@@ -122,7 +122,7 @@ public class FavoritesActivity extends Activity implements Dock.Host {
         final TopFadeLayout content = new TopFadeLayout(this);
         content.setFadeHeight(dp(20));
         contentView = content;
-        ScrollView sv = new ScrollView(this);
+        ScrollView sv = new NoScrollView(this);
         sv.setFillViewport(true);
         sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
         listBox = new LinearLayout(this);

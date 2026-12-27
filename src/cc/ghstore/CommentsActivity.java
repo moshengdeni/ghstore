@@ -118,7 +118,7 @@ public class CommentsActivity extends Activity {
         top.addView(t, tlp);
         root.addView(top);
 
-        sv = new ScrollView(this);
+        sv = new NoScrollView(this);
         sv.setFillViewport(true);
         sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
         listBox = new LinearLayout(this);

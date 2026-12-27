@@ -5,6 +5,7 @@ import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.os.Build;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowManager;
@@ -41,6 +42,12 @@ public class Bars {
             applyIconFlags(a);
 
             root.setFitsSystemWindows(false);
+            // 安全区内边距只用于布局静态内容；页面切换动画可以画进系统栏区域，
+            // 否则动画经过四边时会被父容器裁切，看起来像一圈背景色遮挡框。
+            if (root instanceof ViewGroup) {
+                ((ViewGroup) root).setClipChildren(false);
+                ((ViewGroup) root).setClipToPadding(false);
+            }
             root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
                 public WindowInsets onApplyWindowInsets(View v, WindowInsets ins) {
                     int top, bottom, left, right;
@@ -58,7 +65,8 @@ public class Bars {
                         left = ins.getSystemWindowInsetLeft();
                         right = ins.getSystemWindowInsetRight();
                     }
-                    v.setPadding(left, top, right, bottom);
+                    // 上下保留安全区；左右不预留背景带，避免页面两侧被透明裁切。
+                    v.setPadding(0, top, 0, bottom);
                     return ins;
                 }
             });

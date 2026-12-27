@@ -22,7 +22,7 @@ import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Root 模块 AI 筛选：布局与交互复刻项目 AI 筛选对话页。 */
+/** Root 模块 AI 搜索：布局与交互复刻项目 AI 搜索对话页。 */
 public class RootModuleAiActivity extends Activity {
     static class Msg {
         String role, text;
@@ -80,8 +80,7 @@ public class RootModuleAiActivity extends Activity {
         top.addView(back);
         LinearLayout titles = new LinearLayout(this);
         titles.setOrientation(LinearLayout.VERTICAL);
-        titles.addView(tv("AI 筛选", 17, TXT, true));
-        titles.addView(tv("用自然语言描述需求，帮你筛选 Root 模块", 11, DIM, false));
+        titles.addView(tv("AI 搜索", 17, TXT, true));
         top.addView(titles, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         TextView clear = tv("新对话", 12, SUB, false);
         clear.setPadding(dp(12), dp(7), dp(12), dp(7));
@@ -97,7 +96,7 @@ public class RootModuleAiActivity extends Activity {
         top.addView(clear);
         root.addView(top);
 
-        scroll = new ScrollView(this);
+        scroll = new NoScrollView(this);
         scroll.setFillViewport(true);
         scroll.setVerticalScrollBarEnabled(false);
         msgBox = new LinearLayout(this);

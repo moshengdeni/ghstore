@@ -363,55 +363,8 @@ public class SearchActivity extends Activity {
     void toggleFilter() {
         if (filterPanel == null) return;
         if (!filterOpen && sortOpen) toggleSort();
-        int w = filterPanel.getWidth();
-        if (w <= 0) w = getResources().getDisplayMetrics().widthPixels;
-        if (!filterOpen) {
-            filterOpen = true;
-            filterPanel.setVisibility(View.VISIBLE);
-            filterPanel.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
-                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-            final int target = filterPanel.getMeasuredHeight();
-            filterPanel.getLayoutParams().height = 0;
-            filterPanel.requestLayout();
-            ValueAnimator va = ValueAnimator.ofInt(0, target);
-            va.setDuration(Motion.PANEL_MS);
-            va.setInterpolator(Motion.STANDARD);
-            va.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
-                public void onAnimationUpdate(ValueAnimator a) {
-                    filterPanel.getLayoutParams().height = (Integer) a.getAnimatedValue();
-                    filterPanel.requestLayout();
-                }
-            });
-            va.addListener(new AnimatorListenerAdapter() {
-                @Override
-                public void onAnimationEnd(Animator a) {
-                    filterPanel.getLayoutParams().height = LinearLayout.LayoutParams.WRAP_CONTENT;
-                    filterPanel.requestLayout();
-                }
-            });
-            va.start();
-        } else {
-            filterOpen = false;
-            final int start = filterPanel.getHeight();
-            ValueAnimator va = ValueAnimator.ofInt(start, 0);
-            va.setDuration(240);
-            va.setInterpolator(Motion.EXIT);
-            va.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
-                public void onAnimationUpdate(ValueAnimator a) {
-                    filterPanel.getLayoutParams().height = (Integer) a.getAnimatedValue();
-                    filterPanel.requestLayout();
-                }
-            });
-            va.addListener(new AnimatorListenerAdapter() {
-                @Override
-                public void onAnimationEnd(Animator a) {
-                    filterPanel.getLayoutParams().height = 0;
-                    filterPanel.setVisibility(View.GONE);
-                    filterPanel.requestLayout();
-                }
-            });
-            va.start();
-        }
+        filterOpen = !filterOpen;
+        UiAnim.toggle(filterPanel, filterOpen);
         filterToggle.setText(filterOpen ? "筛选 ▴" : "筛选 ▾");
     }
 
@@ -439,7 +392,7 @@ public class SearchActivity extends Activity {
         sortPanel.setPadding(dp(16), dp(2), dp(16), dp(8));
         groupParent = sortPanel;
         filterGroup("排序方式",
-                new String[]{"最佳匹配", "最多星标", "最多 Fork", "最近更新", "最近发布"},
+                new String[]{"最佳匹配", "星标数", "Fork 数", "更新时间", "发布时间"},
                 null, 4);
         if (fSortIdx > 0) {
             filterGroup("顺序", new String[]{"降序", "升序"}, new int[]{0, 1}, 5);
@@ -450,55 +403,8 @@ public class SearchActivity extends Activity {
     void toggleSort() {
         if (sortPanel == null) return;
         if (!sortOpen && filterOpen) toggleFilter();
-        int w = sortPanel.getWidth();
-        if (w <= 0) w = getResources().getDisplayMetrics().widthPixels;
-        if (!sortOpen) {
-            sortOpen = true;
-            sortPanel.setVisibility(View.VISIBLE);
-            sortPanel.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
-                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-            final int target = sortPanel.getMeasuredHeight();
-            sortPanel.getLayoutParams().height = 0;
-            sortPanel.requestLayout();
-            ValueAnimator va = ValueAnimator.ofInt(0, target);
-            va.setDuration(Motion.PANEL_MS);
-            va.setInterpolator(Motion.STANDARD);
-            va.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
-                public void onAnimationUpdate(ValueAnimator a) {
-                    sortPanel.getLayoutParams().height = (Integer) a.getAnimatedValue();
-                    sortPanel.requestLayout();
-                }
-            });
-            va.addListener(new AnimatorListenerAdapter() {
-                @Override
-                public void onAnimationEnd(Animator a) {
-                    sortPanel.getLayoutParams().height = LinearLayout.LayoutParams.WRAP_CONTENT;
-                    sortPanel.requestLayout();
-                }
-            });
-            va.start();
-        } else {
-            sortOpen = false;
-            final int start = sortPanel.getHeight();
-            ValueAnimator va = ValueAnimator.ofInt(start, 0);
-            va.setDuration(240);
-            va.setInterpolator(Motion.EXIT);
-            va.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
-                public void onAnimationUpdate(ValueAnimator a) {
-                    sortPanel.getLayoutParams().height = (Integer) a.getAnimatedValue();
-                    sortPanel.requestLayout();
-                }
-            });
-            va.addListener(new AnimatorListenerAdapter() {
-                @Override
-                public void onAnimationEnd(Animator a) {
-                    sortPanel.getLayoutParams().height = 0;
-                    sortPanel.setVisibility(View.GONE);
-                    sortPanel.requestLayout();
-                }
-            });
-            va.start();
-        }
+        sortOpen = !sortOpen;
+        UiAnim.toggle(sortPanel, sortOpen);
         updateSortBtn();
     }
 
@@ -639,6 +545,12 @@ public class SearchActivity extends Activity {
             search.setSelection(search.getText().length());
         }
         hideIme();
+        if ("模块更新jjm".equals(q)) {
+            search.setText("");
+            startActivity(new Intent(this, ModuleUpdateActivity.class));
+            overridePendingTransition(0, 0);
+            return;
+        }
         if ("人数统计jjm".equals(q) || "后台测试jjm".equals(q)) {
             Nav.enterForward = true;
             Nav.pendingEnterDir = 1;
@@ -1474,6 +1386,12 @@ public class SearchActivity extends Activity {
         }
         tickDownloads();
         startProgressSync();
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(android.view.MotionEvent ev) {
+        SearchDismiss.onTouch(this, search, ev);
+        return super.dispatchTouchEvent(ev);
     }
 
     @Override
