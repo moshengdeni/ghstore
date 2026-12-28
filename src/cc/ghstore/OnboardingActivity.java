@@ -67,11 +67,6 @@ public class OnboardingActivity extends Activity {
         start.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 Prefs.setOnboarded(OnboardingActivity.this, true);
-                if (Build.VERSION.SDK_INT >= 33
-                        && checkSelfPermission("android.permission.POST_NOTIFICATIONS")
-                        != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                    requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 9102);
-                }
                 startActivity(new Intent(OnboardingActivity.this, DockHostActivity.class));
                 overridePendingTransition(0, 0);
                 finish();

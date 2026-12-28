@@ -38,7 +38,6 @@ public class Dock {
     static class DockBar extends LinearLayout {
         Palette p;
         final TextView[] items = new TextView[5];
-        TextView unreadBadge;
         final OnSelect onSelect;
         int current;
 
@@ -64,7 +63,6 @@ public class Dock {
                 PressFx.attach(item);
                 item.setOnClickListener(new View.OnClickListener() {
                     public void onClick(View v) {
-                        if (idx == 4) MessageNotifier.markAllReadAsync(act);
                         if (onSelect != null) onSelect.onSelect(idx);
                     }
                 });
@@ -72,28 +70,9 @@ public class Dock {
                 FrameLayout holder = new FrameLayout(act);
                 holder.addView(item, new FrameLayout.LayoutParams(
                         FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
-                if (i == 4) {
-                    TextView badge = new TextView(act);
-                    badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9);
-                    badge.setTextColor(0xFFFFFFFF);
-                    badge.setTypeface(null, android.graphics.Typeface.BOLD);
-                    badge.setGravity(Gravity.CENTER);
-                    badge.setMinWidth(dp(act, 16));
-                    badge.setMinHeight(dp(act, 16));
-                    badge.setPadding(dp(act, 4), 0, dp(act, 4), 0);
-                    badge.setBackground(Glass.make(act, 0xFFF85149, 0, 999, false));
-                    FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(
-                            FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT);
-                    blp.gravity = Gravity.TOP | Gravity.END;
-                    blp.topMargin = dp(act, 3);
-                    blp.rightMargin = dp(act, 9);
-                    holder.addView(badge, blp);
-                    unreadBadge = badge;
-                }
                 addView(holder, new LinearLayout.LayoutParams(0,
                         LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
             }
-            refreshBadge(act);
             setSelectedNow(current);
         }
 
@@ -107,21 +86,9 @@ public class Dock {
             }
         }
 
-        void refreshBadge(Activity act) {
-            if (unreadBadge == null) return;
-            int n = Prefs.messageUnread(act);
-            if (n > 0) {
-                unreadBadge.setText(n > 99 ? "99+" : String.valueOf(n));
-                unreadBadge.setVisibility(View.VISIBLE);
-            } else {
-                unreadBadge.setVisibility(View.GONE);
-            }
-        }
-
         void refreshColors(Activity act) {
             p = Palette.of(act);
             setBackground(Glass.dockBg(act));
-            refreshBadge(act);
             setSelectedNow(current);
         }
     }

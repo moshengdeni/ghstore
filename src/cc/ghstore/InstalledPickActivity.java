@@ -107,11 +107,15 @@ public class InstalledPickActivity extends Activity {
             ApplicationInfo ai = pi.applicationInfo;
             if (ai == null) continue;
             boolean system = (ai.flags & (ApplicationInfo.FLAG_SYSTEM | ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0;
-            if (system) continue;
+            boolean known = InstalledProjects.KNOWN.containsKey(pi.packageName)
+                    || (pi.packageName != null && pi.packageName.toLowerCase(java.util.Locale.US).contains("shizuku"));
+            if (system && !known) continue;
             if ("cc.ghstore".equals(pi.packageName)) continue;
-            try {
-                if (pm.getLaunchIntentForPackage(pi.packageName) == null) continue;
-            } catch (Exception ignore) {
+            if (!known) {
+                try {
+                    if (pm.getLaunchIntentForPackage(pi.packageName) == null) continue;
+                } catch (Exception ignore) {
+                }
             }
             apps.add(pi);
         }

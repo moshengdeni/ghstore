@@ -98,7 +98,7 @@ public class Downloader {
         Prefs.putDownload(c, id, a.name, repo,
                 new File(c.getExternalFilesDir(null), "apk/" + fname).getAbsolutePath(), version);
         Prefs.putDownloadSize(c, id, a.size);
-        StatsClient.reportDownload(c, repo);
+        
         return id;
     }
 

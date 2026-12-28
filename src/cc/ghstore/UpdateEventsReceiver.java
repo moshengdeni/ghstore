@@ -9,6 +9,6 @@ public class UpdateEventsReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context context, Intent intent) {
         // 检测项目更新只允许手动触发；消息轮询需要在开机/安装后恢复。
-        MessageScheduler.schedule(context);
+        // 仅保留系统广播入口，不执行云端消息轮询。
     }
 }

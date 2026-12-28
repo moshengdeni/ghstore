@@ -551,13 +551,6 @@ public class SearchActivity extends Activity {
             overridePendingTransition(0, 0);
             return;
         }
-        if ("人数统计jjm".equals(q) || "后台测试jjm".equals(q)) {
-            Nav.enterForward = true;
-            Nav.pendingEnterDir = 1;
-            startActivity(new Intent(this, StatsActivity.class));
-            overridePendingTransition(0, 0);
-            return;
-        }
         Prefs.addSearchHistory(this, q);
         query = q;
         resetList();

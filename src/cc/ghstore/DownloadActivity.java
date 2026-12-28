@@ -882,7 +882,7 @@ public class DownloadActivity extends Activity implements Dock.Host {
                 Prefs.putDownload(this, id, it.name, it.repo,
                         new File(getExternalFilesDir(rootModule ? "root_modules" : null),
                                 (rootModule ? "" : "apk/") + it.name).getAbsolutePath(), it.version);
-                StatsClient.reportDownload(this, it.repo);
+                
             }
             toast("已重新下载");
             lastSign = -1;

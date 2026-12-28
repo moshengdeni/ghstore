@@ -329,7 +329,6 @@ public class LoginActivity extends Activity {
                     Prefs.setToken(LoginActivity.this, tok);
                     Net.token = tok;
                     Prefs.setGhUser(LoginActivity.this, u[0]);
-                    Backend.bindGithubAsync(LoginActivity.this, tok);
                     try {
                         Gh.syncStarred(LoginActivity.this, tok, true);
                     } catch (Exception ignore) {

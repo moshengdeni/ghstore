@@ -132,13 +132,6 @@ public class MainActivity extends Activity implements Dock.Host {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-        StatsClient.ensureInstall(this);
-        StatsClient.preloadUsers(this);
-        if (Flavor.ADMIN) {
-            startActivity(new Intent(this, StatsActivity.class));
-            finish();
-            return;
-        }
         Net.setApiIdx(Prefs.apiIdx(this));
         Net.token = Prefs.token(this);
         dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
@@ -149,7 +142,6 @@ public class MainActivity extends Activity implements Dock.Host {
         buildUi();
         showTab(rankMode ? TAB_RANK : TAB_REC);
         UpdateChecker.checkOnLaunch(this);
-        MessageNotifier.checkAsync(this);
         playIntro();
     }
 
@@ -1691,15 +1683,6 @@ public class MainActivity extends Activity implements Dock.Host {
         if ("模块更新jjm".equals(raw)) {
             search.setText("");
             startActivity(new Intent(this, ModuleUpdateActivity.class));
-            overridePendingTransition(0, 0);
-            return;
-        }
-        if ("人数统计jjm".equals(raw) || "后台测试jjm".equals(raw)) {
-            search.setText("");
-            if (!Backend.canEnterAdmin(this)) { toast("无权限进入后台"); return; }
-            Nav.enterForward = true;
-            Nav.pendingEnterDir = 1;
-            startActivity(new Intent(this, StatsActivity.class));
             overridePendingTransition(0, 0);
             return;
         }

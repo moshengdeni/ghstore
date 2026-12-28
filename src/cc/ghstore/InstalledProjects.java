@@ -58,6 +58,11 @@ public class InstalledProjects {
         KNOWN.put("com.keylesspalace.tusky", "tuskyapp/Tusky");
         KNOWN.put("com.nextcloud.client", "nextcloud/android");
         KNOWN.put("io.github.diareuse.jnotes", "diareuse/jnotes");
+        KNOWN.put("li.songe.gkd", "gkd-kit/gkd");
+        KNOWN.put("moe.shizuku.privileged.api", "RikkaApps/Shizuku");
+        KNOWN.put("af.shizuku.plus.api", "RikkaApps/Shizuku");
+        KNOWN.put("org.lsposed.manager", "LSPosed/LSPosed");
+        KNOWN.put("me.weishu.kernelsu", "tiann/KernelSU");
     }
 
     static final String[] VENDOR = {
@@ -103,12 +108,17 @@ public class InstalledProjects {
                         if (ai == null) continue;
                         boolean system = (ai.flags & (ApplicationInfo.FLAG_SYSTEM
                                 | ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0;
-                        if (system) continue;
                         String pkg = pi.packageName;
                         if ("cc.ghstore".equals(pkg)) continue;
-                        try {
-                            if (pm.getLaunchIntentForPackage(pkg) == null) continue;
-                        } catch (Exception ignore) {
+                        // 已知开源应用即使被 ROM 预装或没有桌面启动入口，也允许参与识别。
+                        boolean knownPackage = KNOWN.containsKey(pkg)
+                                || (pkg != null && pkg.toLowerCase(Locale.US).contains("shizuku"));
+                        if (system && !knownPackage) continue;
+                        if (!knownPackage) {
+                            try {
+                                if (pm.getLaunchIntentForPackage(pkg) == null) continue;
+                            } catch (Exception ignore) {
+                            }
                         }
                         scanned++;
                         App a = new App();
@@ -119,8 +129,8 @@ public class InstalledProjects {
                             a.label = pkg;
                         }
                         a.installed = pi.versionName == null ? "" : pi.versionName;
-                        String repo = mapped.get(pkg);
-                        if (repo == null) repo = knownRepo(pkg);
+                        String repo = knownRepo(pkg);
+                        if (repo == null) repo = mapped.get(pkg);
                         if (repo != null) {
                             a.repo = repo;
                             a.matched = true;
@@ -129,6 +139,8 @@ public class InstalledProjects {
                         }
                         // 先做本地可能性判断：厂商/封闭包直接排除；其它只取少量进行搜索验证
                         if (isVendorBlocked(pkg)) continue;
+                        if ("com.mobileticket".equalsIgnoreCase(pkg)
+                                || (a.label != null && (a.label.contains("12306") || a.label.contains("铁路")))) continue;
                         String oh = ownerHint(pkg);
                         if (oh == null || oh.isEmpty()) continue; // 无法判断作者，直接排除
                         String q = guessQuery(a);
@@ -146,7 +158,7 @@ public class InstalledProjects {
                     final List<App> matched = Collections.synchronizedList(new ArrayList<App>());
                     postProgress(cb, 0, candSize);
                     if (pending.get() == 0) {
-                        postDone(cb, matched, scannedFinal, candSize);
+                        postDone(cb, candidates, scannedFinal, candSize);
                         return;
                     }
                     final ExecutorService pool = Executors.newFixedThreadPool(8);
@@ -157,7 +169,7 @@ public class InstalledProjects {
                         public void run() {
                             if (scanDone.compareAndSet(false, true)) {
                                 pool.shutdownNow();
-                                postDone(cb, matched, scannedFinal, candSize);
+                                postDone(cb, candidates, scannedFinal, candSize);
                             }
                         }
                     }, 40000);
@@ -178,8 +190,13 @@ public class InstalledProjects {
                                         a.repo = repo;
                                         a.matched = true;
                                         checkLatest(ctx, a, repo);
-                                        UpdateDb.save(ctx, a);
-                                        matched.add(a);
+                                        validateReleaseMatch(a);
+                                        if (a.matched) {
+                                            UpdateDb.save(ctx, a);
+                                            matched.add(a);
+                                        }
+                                    } else {
+                                        a.err = "未找到对应项目";
                                     }
                                 } catch (Exception ignore) {
                                 } finally {
@@ -188,7 +205,7 @@ public class InstalledProjects {
                                     if (left == 0 && scanDone.compareAndSet(false, true)) {
                                         timer.cancel();
                                         pool.shutdownNow();
-                                        postDone(cb, matched, scannedFinal, candSize);
+                                        postDone(cb, candidates, scannedFinal, candSize);
                                     }
                                 }
                             }
@@ -234,8 +251,8 @@ public class InstalledProjects {
                         a.pkg = pkg;
                         try { a.label = String.valueOf(ai.loadLabel(pm)); } catch (Exception ex) { a.label = pkg; }
                         a.installed = pi.versionName == null ? "" : pi.versionName;
-                        String repo = mapped.get(pkg);
-                        if (repo == null) repo = knownRepo(pkg);
+                        String repo = knownRepo(pkg);
+                        if (repo == null) repo = mapped.get(pkg);
                         if (repo != null) {
                             a.repo = repo;
                             a.matched = true;
@@ -279,7 +296,8 @@ public class InstalledProjects {
                                 try {
                                     if (a.matched && a.repo != null) {
                                         checkLatest(ctx, a, a.repo);
-                                        UpdateDb.save(ctx, a);
+                                        validateReleaseMatch(a);
+                                        if (a.matched) UpdateDb.save(ctx, a);
                                     } else if (a.latest != null) {
                                         String q = a.latest;
                                         a.latest = null;
@@ -289,7 +307,8 @@ public class InstalledProjects {
                                             a.matched = true;
                                             bindRepo(ctx, a.pkg, repo);
                                             checkLatest(ctx, a, repo);
-                                            UpdateDb.save(ctx, a);
+                                            validateReleaseMatch(a);
+                                            if (a.matched) UpdateDb.save(ctx, a);
                                         } else {
                                             a.err = "未找到对应项目";
                                         }
@@ -587,6 +606,7 @@ public class InstalledProjects {
     }
 
     static String knownRepo(String pkg) {
+        if (pkg != null && pkg.toLowerCase(Locale.US).contains("shizuku")) return "RikkaApps/Shizuku";
         String r = KNOWN.get(pkg);
         if (r != null) return r;
         if (pkg.startsWith("com.github.") || pkg.startsWith("io.github.")) {
@@ -636,6 +656,17 @@ public class InstalledProjects {
             }
         }
         return "";
+    }
+
+    /** 搜索/绑定得到的仓库如果没有可下载 APK Release，就不应当被当作已识别项目。 */
+    static void validateReleaseMatch(App a) {
+        if (a == null || !a.matched) return;
+        if ((a.apkName == null || a.apkName.isEmpty())
+                && "UP_TO_DATE".equals(a.verdict)) {
+            a.matched = false;
+            a.repo = null;
+            a.err = "未找到对应项目";
+        }
     }
 
     static String searchRepo(Context ctx, String q, String ownerHint) {

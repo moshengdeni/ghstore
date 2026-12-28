@@ -1,6 +1,6 @@
 {
   "enabled": true,
   "min_version_code": 415,
-  "latest_version_code": 415,
+  "latest_version_code": 427,
   "message": "新增自定义背景图功能\n修复了一些已知问题\n请更新到最新版本。"
 }

@@ -52,13 +52,11 @@ public class SettingsActivity extends Activity implements Dock.Host {
     boolean linksOpen = false;
     boolean modelsOpen = false;
     boolean bgOpen = false;
-    int shownMessageUnread = -1;
     boolean animateInstFold = false;
+    boolean animateInstRows = false;
     String pendingBgKey = "";
     static final int REQ_BG_IMAGE = 7912;
     String loginShown = "";
-    TextView deviceCodeView;
-    TextView deviceCopyBtn;
     static final String[] AI_MODELS = {
             "openai/gpt-4o-mini", "openai/gpt-4.1-mini",
             "meta/Llama-3.3-70B-Instruct", "deepseek-chat", "deepseek-reasoner", "custom"
@@ -218,12 +216,6 @@ public class SettingsActivity extends Activity implements Dock.Host {
         if (!Dock.isEmbedded(this)) Dock.overlay(shell, this, Dock.SETTINGS);
         setContentView(shell);
         if (Dock.isEmbedded(this)) Bars.embedded(this); else Bars.full(this, root);
-        if (Build.VERSION.SDK_INT >= 33
-                && checkSelfPermission("android.permission.POST_NOTIFICATIONS")
-                != PackageManager.PERMISSION_GRANTED && !Prefs.notifAsked(this)) {
-            Prefs.setNotifAsked(this, true);
-            requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 9101);
-        }
 
         // ---------- GitHub 账号（整张卡片可点击） ----------
         LinearLayout accCard = card();
@@ -242,56 +234,6 @@ public class SettingsActivity extends Activity implements Dock.Host {
             accBadge.setTextColor(((logged ? OK : ERR) & 0x00FFFFFF) | 0xB3000000);
         }
         accCard.addView(row("账号", logged ? "@" + Prefs.ghUser(this) + "  ›" : "登录 GitHub  ›"));
-
-        // ---------- 通知（独立卡片，仅红色气泡提醒） ----------
-        LinearLayout notifyCard = card();
-        int unread = Prefs.messageUnread(this);
-        shownMessageUnread = unread;
-        LinearLayout notifyRow = new LinearLayout(this);
-        notifyRow.setOrientation(LinearLayout.HORIZONTAL);
-        notifyRow.setGravity(Gravity.CENTER_VERTICAL);
-        notifyRow.setPadding(0, dp(4), 0, dp(4));
-        notifyRow.addView(tv("通知", 14, TXT, true), new LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        if (unread > 0) {
-            TextView bubble = tv(unread > 99 ? "99+" : String.valueOf(unread), 10, 0xFFFFFFFF, true);
-            bubble.setGravity(Gravity.CENTER);
-            bubble.setMinWidth(dp(20));
-            bubble.setMinHeight(dp(20));
-            bubble.setPadding(dp(6), 0, dp(6), 0);
-            bubble.setBackground(Glass.make(this, 0xFFF85149, 0, 999, false));
-            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            blp.rightMargin = dp(6);
-            notifyRow.addView(bubble, blp);
-        }
-        notifyRow.addView(tv("›", 15, p.dim, false));
-        notifyCard.addView(notifyRow);
-        notifyCard.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                MessageNotifier.markAllReadAsync(SettingsActivity.this);
-                Class<?> target = (Backend.isAdmin(SettingsActivity.this) && Backend.canEnterAdmin(SettingsActivity.this))
-                        ? AdminRepliesActivity.class : MessagesActivity.class;
-                startActivity(new Intent(SettingsActivity.this, target));
-                overridePendingTransition(0, 0);
-            }
-        });
-        PressFx.attach(notifyCard);
-
-        // ---------- 管理员入口：仅管理员登录后显示 ----------
-        if (Backend.isAdmin(this) && Backend.canEnterAdmin(this)) {
-            LinearLayout adminCard = card();
-            header(adminCard, "管理后台", "");
-            LinearLayout adminEntry = row("进入后台", "›");
-            adminCard.addView(adminEntry);
-            adminCard.setOnClickListener(new View.OnClickListener() {
-                public void onClick(View v) {
-                    startActivity(new Intent(SettingsActivity.this, StatsActivity.class));
-                    overridePendingTransition(0, 0);
-                }
-            });
-            PressFx.attach(adminCard);
-        }
 
         // ---------- 已安装项目（独立卡片，仅手动选择；默认折叠识别结果） ----------
         LinearLayout installedCard = card();
@@ -878,46 +820,12 @@ public class SettingsActivity extends Activity implements Dock.Host {
         aboutCard.addView(row("开发者", "陌生的ni"));
         aboutCard.addView(row("数据来源", "GitHub REST API"));
         aboutCard.addView(row("翻译", "Google / MyMemory / GitHub Models"));
-        String deviceCode = Prefs.userCode(this);
-        LinearLayout deviceRow = row("设备编号", deviceCode.isEmpty() ? "获取中…" : deviceCode);
-        if (deviceRow.getChildCount() > 1 && deviceRow.getChildAt(1) instanceof TextView) {
-            deviceCodeView = (TextView) deviceRow.getChildAt(1);
-        }
-        deviceRow.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                String code = Prefs.userCode(SettingsActivity.this);
-                if (code == null || code.isEmpty()) { toast("设备编号尚未获取"); return; }
-                android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-                cm.setPrimaryClip(android.content.ClipData.newPlainText("代码货架设备编号", code));
-                toast("已复制 " + code);
-            }
-        });
-        aboutCard.addView(deviceRow);
-        refreshDeviceCode();
         aboutCard.addView(note("本应用为非官方客户端，与 GitHub 无关；项目信息与文件来自 GitHub 公开接口。AI 翻译内容由第三方模型生成，使用前需自备 Token 或 API Key，并按服务商规则计费。"));
 
         loginShown = Prefs.ghUser(this);
     }
 
     // ---- 小部件 ----
-
-    void refreshDeviceCode() {
-        String code = Prefs.userCode(this);
-        if (code != null && !code.isEmpty()) {
-            if (deviceCodeView != null) deviceCodeView.setText(code);
-            return;
-        }
-        if (deviceCodeView != null) deviceCodeView.setText("正在获取…");
-        Backend.heartbeatAsync(this, new Runnable() {
-            public void run() {
-                if (isFinishing() || isDestroyed()) return;
-                String c = Prefs.userCode(SettingsActivity.this);
-                if (deviceCodeView != null) {
-                    deviceCodeView.setText(c == null || c.isEmpty() ? "暂未获取到编号" : c);
-                }
-            }
-        });
-    }
 
     LinearLayout card() {
         LinearLayout c = new LinearLayout(this);
@@ -1248,8 +1156,7 @@ public class SettingsActivity extends Activity implements Dock.Host {
         super.onResume();
         if (!sig.equals(Palette.sig(this))) {
             rebuildKeepScroll();
-        } else if (!loginShown.equals(Prefs.ghUser(this))
-                || shownMessageUnread != Prefs.messageUnread(this)) {
+        } else if (!loginShown.equals(Prefs.ghUser(this))) {
             rebuildKeepScroll();
         }
         if (!batchLaunching && batchFiles != null && !batchFiles.isEmpty()) {
@@ -1332,6 +1239,7 @@ public class SettingsActivity extends Activity implements Dock.Host {
                             animateInstalledProgress(100);
                             instProgress.setVisibility(View.GONE);
                         }
+                        animateInstRows = true;
                         renderInstalled(merged, 0, 0);
                     }
                 });
@@ -1348,7 +1256,7 @@ public class SettingsActivity extends Activity implements Dock.Host {
         final int gen = ++instGen;
         instStatus.setText("正在扫描已安装应用… 0%");
         instShowAllUpdates = false;
-        instExpanded = false;
+        instExpanded = true;
         instShowUnmatched = false;
         instShowFound = true;
         if (instAllUpdatesBtn != null) instAllUpdatesBtn.setVisibility(View.GONE);
@@ -1386,6 +1294,7 @@ public class SettingsActivity extends Activity implements Dock.Host {
                             animateInstalledProgress(100);
                             instProgress.setVisibility(View.GONE);
                         }
+                        animateInstRows = true;
                         renderInstalled(merged, counts[0], counts[1]);
                     }
                 });
@@ -1400,8 +1309,11 @@ public class SettingsActivity extends Activity implements Dock.Host {
             instProgress.setProgress(pct);
             return;
         }
-        android.animation.ObjectAnimator.ofInt(instProgress, "progress", cur, pct)
-                .setDuration(260).start();
+        android.animation.ObjectAnimator oa = android.animation.ObjectAnimator.ofInt(
+                instProgress, "progress", cur, pct);
+        oa.setDuration(260);
+        oa.setInterpolator(Motion.STANDARD);
+        oa.start();
     }
 
     void sortEnsureSelected() { }
@@ -1612,7 +1524,7 @@ public class SettingsActivity extends Activity implements Dock.Host {
             animateInstFold = false;
             UiAnim.toggle(instListBox, instExpanded);
         } else {
-            instListBox.setVisibility(instExpanded ? View.VISIBLE : View.GONE);
+        instListBox.setVisibility(instExpanded ? View.VISIBLE : View.GONE);
         }
         if (updateAllBtn != null) updateAllBtn.setVisibility(updateCount > 0 ? View.VISIBLE : View.GONE);
         if (instToggle != null) {
@@ -1731,6 +1643,26 @@ public class SettingsActivity extends Activity implements Dock.Host {
             instListBox.addView(none);
         }
         saveInstCache();
+        if (animateInstRows) {
+            animateInstRows = false;
+            playInstalledRowsAnim();
+        }
+    }
+
+    void playInstalledRowsAnim() {
+        if (instListBox == null || !instExpanded || Motion.reduced(this)) return;
+        int n = instListBox.getChildCount();
+        for (int i = 0; i < n; i++) {
+            final View c = instListBox.getChildAt(i);
+            if (c == null) continue;
+            c.animate().cancel();
+            c.setAlpha(0f);
+            c.setTranslationY(dp(10));
+            c.animate().alpha(1f).translationY(0f)
+                    .setStartDelay(Math.min(i, 6) * 35L)
+                    .setDuration(260)
+                    .setInterpolator(Motion.STANDARD).start();
+        }
     }
 
     void showManualRepoDialog(final InstalledProjects.App a) {

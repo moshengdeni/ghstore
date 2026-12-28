@@ -1,3 +1,0 @@
-#!/bin/bash
-export PORT=9000
-exec node index.js

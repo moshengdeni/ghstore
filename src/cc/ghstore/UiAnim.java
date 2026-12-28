@@ -37,9 +37,11 @@ public final class UiAnim {
             v.setLayoutParams(lp);
             v.setAlpha(0f);
             v.setLayerType(View.LAYER_TYPE_HARDWARE, null);
-            ValueAnimator va = ValueAnimator.ofInt(0, target);
-            va.setDuration(180L);
-            va.setInterpolator(new PathInterpolator(0.2f, 0f, 0f, 1f));
+            final int startH = (v.getVisibility() == View.VISIBLE && lp.height > 0 && lp.height != ViewGroup.LayoutParams.WRAP_CONTENT)
+                    ? Math.min(lp.height, target) : 0;
+            ValueAnimator va = ValueAnimator.ofInt(startH, target);
+            va.setDuration(Motion.PANEL_MS);
+            va.setInterpolator(Motion.STANDARD);
             va.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
                 public void onAnimationUpdate(ValueAnimator a) {
                     int h = (Integer) a.getAnimatedValue();
@@ -65,8 +67,8 @@ public final class UiAnim {
             if (start <= 0) { v.setVisibility(View.GONE); return; }
             v.setLayerType(View.LAYER_TYPE_HARDWARE, null);
             ValueAnimator va = ValueAnimator.ofInt(start, 0);
-            va.setDuration(140L);
-            va.setInterpolator(new PathInterpolator(0.4f, 0f, 1f, 1f));
+            va.setDuration(240L);
+            va.setInterpolator(Motion.EXIT);
             va.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
                 public void onAnimationUpdate(ValueAnimator a) {
                     ViewGroup.LayoutParams p = v.getLayoutParams();
